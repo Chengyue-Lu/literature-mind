@@ -2,6 +2,32 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum AppError {
+    #[error("尚未配置科研数据目录。请选择一个本地目录后继续。")]
+    DataRootNotConfigured,
+    #[error("科研数据目录不可用：{0}")]
+    InvalidDataRoot(String),
+    #[error("科研数据目录已被移动或删除：{0}")]
+    DataRootMissing(String),
+    #[error("数据库操作失败：{0}")]
+    Database(#[from] rusqlite::Error),
+    #[error("数据库迁移失败：{0}")]
+    Migration(String),
+    #[error("数据库备份失败：{0}")]
+    Backup(String),
+    #[error("{context}：{source}")]
+    Io {
+        context: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{context}：{source}")]
+    Config {
+        context: String,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("应用状态暂时不可用：{0}")]
+    State(String),
     #[error("未连接到 Zotero。请确认 Zotero 已启动，并允许其他应用与 Zotero 通信。")]
     ZoteroUnavailable,
     #[error("Zotero 拒绝了本地 API 请求。请检查 Zotero 的本地 API 权限。")]
@@ -20,11 +46,5 @@ impl From<reqwest::Error> for AppError {
             return Self::ZoteroUnavailable;
         }
         Self::ZoteroData(error.to_string())
-    }
-}
-
-impl From<rusqlite::Error> for AppError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Search(error.to_string())
     }
 }

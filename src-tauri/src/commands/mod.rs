@@ -1,3 +1,5 @@
+pub mod app;
+
 use crate::search::{run_fts5_probe_impl, FtsProbeResult};
 use crate::zotero::{check_connection, run_probe, ConnectionReport, ProbeReport};
 

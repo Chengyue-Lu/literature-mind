@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  chooseAndInitializeDataRoot,
+  createManualBackup,
+  getAppStatus,
+  listBackups,
+} from "../features/settings/appApi";
+import {
   checkZoteroConnection,
   isTauriRuntime,
   runFtsProbe,
@@ -8,6 +14,7 @@ import {
   toErrorMessage,
 } from "../features/zotero/probeApi";
 import { formatMetric, summarizeFields } from "../features/zotero/formatters";
+import type { AppStatus } from "../types/app";
 import type {
   ConnectionReport,
   FtsProbeResult,
@@ -95,6 +102,10 @@ export function App() {
   const [probe, setProbe] = useState<ProbeReport | null>(null);
   const [probeState, setProbeState] = useState<LoadState>("idle");
   const [probeError, setProbeError] = useState("");
+  const [appStatus, setAppStatus] = useState<AppStatus | null>(null);
+  const [dataRootError, setDataRootError] = useState("");
+  const [dataRootBusy, setDataRootBusy] = useState(false);
+  const [backupMessage, setBackupMessage] = useState("");
   const inDesktop = isTauriRuntime();
 
   const refreshChecks = useCallback(async () => {
@@ -124,7 +135,43 @@ export function App() {
 
   useEffect(() => {
     void refreshChecks();
+    if (inDesktop) {
+      void getAppStatus()
+        .then(setAppStatus)
+        .catch((error: unknown) => setDataRootError(toErrorMessage(error)));
+    }
   }, [refreshChecks]);
+
+  const handleChooseDataRoot = async () => {
+    setDataRootBusy(true);
+    setDataRootError("");
+    try {
+      const status = await chooseAndInitializeDataRoot();
+      if (status) {
+        setAppStatus(status);
+      }
+    } catch (error) {
+      setDataRootError(toErrorMessage(error));
+    } finally {
+      setDataRootBusy(false);
+    }
+  };
+
+  const handleManualBackup = async () => {
+    setDataRootBusy(true);
+    setDataRootError("");
+    try {
+      const created = await createManualBackup();
+      const backups = await listBackups();
+      setBackupMessage(
+        "已创建 " + created.name + "；当前共 " + backups.length + " 个备份。",
+      );
+    } catch (error) {
+      setDataRootError(toErrorMessage(error));
+    } finally {
+      setDataRootBusy(false);
+    }
+  };
 
   const handleRunProbe = async () => {
     setProbeState("loading");
@@ -145,12 +192,45 @@ export function App() {
     <main>
       <header className="hero">
         <div>
-          <div className="eyebrow">LiteratureMind / Engineering Probe</div>
-          <h1>先验证数据，再构建知识图谱。</h1>
-          <p>Phase 0 只读技术探针：检查 Zotero 实际字段、附件、笔记、期刊指标与 SQLite 中文子串搜索。</p>
+          <div className="eyebrow">LiteratureMind / Local Research Workspace</div>
+          <h1>科研数据，始终留在你指定的位置。</h1>
+          <p>Phase 1 已接入便携数据根目录、正式 SQLite、自动备份和只读 Zotero 技术探针。</p>
         </div>
-        <div className="phase-badge"><span>PHASE</span><strong>00</strong></div>
+        <div className="phase-badge"><span>PHASE</span><strong>01</strong></div>
       </header>
+
+      <section className={appStatus?.configured ? "data-root-panel is-ready" : "data-root-panel"}>
+        <div className="data-root-copy">
+          <div className="eyebrow">Portable data root</div>
+          <h2>{appStatus?.configured ? "科研数据目录已就绪" : "首先选择科研数据目录"}</h2>
+          <p>
+            {appStatus?.configured
+              ? appStatus.dataRoot
+              : "将在你选择的位置创建 LiteratureMind 文件夹；数据库、备份、导出和日志不会写入 AppData。"}
+          </p>
+          {appStatus?.configured ? (
+            <div className="data-meta">
+              <span>Schema v{appStatus.schemaVersion}</span>
+              <span>实例 {appStatus.instanceUuid?.slice(0, 8)}</span>
+              <span>数据库 {appStatus.databaseStatus}</span>
+            </div>
+          ) : null}
+          {appStatus?.startupError ? <div className="notice is-error">{appStatus.startupError}</div> : null}
+          {dataRootError ? <div className="notice is-error">{dataRootError}</div> : null}
+          {backupMessage ? <div className="notice is-success">{backupMessage}</div> : null}
+        </div>
+        <div className="button-row">
+          {appStatus?.configured ? (
+            <button type="button" onClick={() => void handleManualBackup()} disabled={dataRootBusy}>
+              {dataRootBusy ? "正在备份…" : "创建手动备份"}
+            </button>
+          ) : (
+            <button type="button" onClick={() => void handleChooseDataRoot()} disabled={!inDesktop || dataRootBusy}>
+              {dataRootBusy ? "正在初始化…" : "选择本地目录"}
+            </button>
+          )}
+        </div>
+      </section>
 
       <section className="status-grid" aria-label="技术状态">
         <article className="status-card">
@@ -199,7 +279,7 @@ export function App() {
       ) : (
         <section className="empty-state">
           <span>01</span>
-          <div><h2>等待真实 Zotero 样本</h2><p>启动 Zotero 并启用本地 API 权限后，连接状态会变为可运行。正式气泡图谱将在字段确认后的后续 Phase 开发。</p></div>
+          <div><h2>Phase 0 已完成真实库验证</h2><p>运行探针可再次查看当前 Zotero 的三篇只读样本。项目、模块和正式图谱将在后续阶段接入当前本地数据库。</p></div>
         </section>
       )}
 
@@ -210,4 +290,3 @@ export function App() {
     </main>
   );
 }
-

@@ -3,6 +3,5 @@
   "identifier": "default",
   "description": "Minimum capability set for the Phase 0 probe window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:allow-open"]
 }
-

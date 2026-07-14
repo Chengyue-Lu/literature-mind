@@ -43,6 +43,25 @@ main { width: min(1320px, 100%); margin: 0 auto; padding: 34px 36px 24px; }
 .phase-badge span { color: var(--muted); font-size: 10px; letter-spacing: .18em; }
 .phase-badge strong { font-size: 42px; line-height: 1; font-weight: 300; color: var(--accent-strong); }
 
+.data-root-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  margin: 24px 0;
+  padding: 24px;
+  border: 1px solid #554b35;
+  background: #201e18;
+}
+.data-root-panel.is-ready { border-color: #35513e; background: #18211b; }
+.data-root-copy { min-width: 0; }
+.data-root-copy h2 { margin: 7px 0; font-size: 22px; font-weight: 590; }
+.data-root-copy > p { margin: 0; color: #aeb5ba; line-height: 1.6; overflow-wrap: anywhere; }
+.data-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.data-meta span { padding: 4px 8px; border: 1px solid #35473a; color: #a9c5b1; font-size: 11px; }
+.data-root-panel .notice { margin: 14px 0 0; }
+.notice.is-success { border-color: #75a582; background: #19271d; color: #b8d3c0; }
+
 .status-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin: 24px 0; background: var(--border); border: 1px solid var(--border); }
 .status-card { min-height: 142px; padding: 20px; background: var(--surface); }
 .status-card > strong { display: block; margin: 20px 0 6px; font-size: 18px; }
@@ -99,7 +118,7 @@ footer { display: flex; justify-content: space-between; gap: 18px; margin-top: 3
 @media (max-width: 860px) {
   main { padding: 22px 20px; }
   .status-grid, .metric-grid { grid-template-columns: 1fr; }
-  .probe-toolbar { align-items: stretch; flex-direction: column; }
+  .probe-toolbar, .data-root-panel { align-items: stretch; flex-direction: column; }
   .button-row button { flex: 1; }
 }
 

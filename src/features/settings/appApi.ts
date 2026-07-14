@@ -1,0 +1,28 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+
+import type { AppStatus, BackupInfo } from "../../types/app";
+
+export function getAppStatus(): Promise<AppStatus> {
+  return invoke<AppStatus>("get_app_status");
+}
+
+export async function chooseAndInitializeDataRoot(): Promise<AppStatus | null> {
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: "选择 LiteratureMind 科研数据目录",
+  });
+  if (typeof selected !== "string") {
+    return null;
+  }
+  return invoke<AppStatus>("initialize_data_root", { selectedRoot: selected });
+}
+
+export function createManualBackup(): Promise<BackupInfo> {
+  return invoke<BackupInfo>("create_manual_backup");
+}
+
+export function listBackups(): Promise<BackupInfo[]> {
+  return invoke<BackupInfo[]>("list_backups");
+}

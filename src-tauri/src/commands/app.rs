@@ -1,0 +1,49 @@
+use std::path::PathBuf;
+
+use tauri::{AppHandle, State};
+
+use crate::db::backup::{self, BackupInfo};
+use crate::state::{executable_directory, initialize_selected_root, AppState, AppStatus};
+
+#[tauri::command]
+pub fn initialize_data_root(
+    selected_root: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AppStatus, String> {
+    let result = executable_directory(&app)
+        .and_then(|directory| initialize_selected_root(&PathBuf::from(selected_root), &directory))
+        .and_then(|runtime| state.replace_runtime(runtime))
+        .and_then(|()| state.status());
+    result.map_err(|error| {
+        state.log_error(&error.to_string());
+        error.to_string()
+    })
+}
+
+#[tauri::command]
+pub fn get_app_status(state: State<'_, AppState>) -> Result<AppStatus, String> {
+    state.status().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn create_manual_backup(state: State<'_, AppState>) -> Result<BackupInfo, String> {
+    state
+        .with_runtime(|runtime| {
+            backup::create_manual_backup(&runtime.database.connection, &runtime.paths)
+        })
+        .map_err(|error| {
+            state.log_error(&error.to_string());
+            error.to_string()
+        })
+}
+
+#[tauri::command]
+pub fn list_backups(state: State<'_, AppState>) -> Result<Vec<BackupInfo>, String> {
+    state
+        .with_runtime(|runtime| backup::list_backups(&runtime.paths))
+        .map_err(|error| {
+            state.log_error(&error.to_string());
+            error.to_string()
+        })
+}

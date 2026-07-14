@@ -1,0 +1,320 @@
+pub mod backup;
+
+use std::fs;
+
+use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use uuid::Uuid;
+
+use crate::data_root::DataPaths;
+use crate::error::AppError;
+
+const LATEST_SCHEMA_VERSION: u32 = 1;
+const MIGRATIONS: &[(u32, &str, &str)] = &[(
+    1,
+    "initial_schema",
+    include_str!("../../migrations/0001_initial.sql"),
+)];
+
+pub struct DatabaseRuntime {
+    pub connection: Connection,
+    pub schema_version: u32,
+    pub instance_uuid: String,
+}
+
+pub fn initialize_database(paths: &DataPaths) -> Result<DatabaseRuntime, AppError> {
+    let existed_with_content = paths.database.exists()
+        && fs::metadata(&paths.database)
+            .map(|metadata| metadata.len() > 0)
+            .unwrap_or(false);
+    let mut connection = Connection::open(&paths.database)?;
+    configure_connection(&connection)?;
+    let current_version = read_schema_version(&connection)?;
+    if current_version > LATEST_SCHEMA_VERSION {
+        return Err(AppError::Migration(format!(
+            "数据库版本 {current_version} 高于当前软件支持的 {LATEST_SCHEMA_VERSION}"
+        )));
+    }
+    if existed_with_content && current_version < LATEST_SCHEMA_VERSION {
+        backup::create_migration_backup(&connection, paths, current_version)?;
+    }
+    apply_migrations(&mut connection, current_version)?;
+    let instance_uuid = ensure_metadata(&mut connection)?;
+    ensure_daily_backup(&mut connection, paths)?;
+
+    Ok(DatabaseRuntime {
+        connection,
+        schema_version: LATEST_SCHEMA_VERSION,
+        instance_uuid,
+    })
+}
+
+pub fn configure_connection(connection: &Connection) -> Result<(), AppError> {
+    connection.pragma_update(None, "foreign_keys", "ON")?;
+    connection.pragma_update(None, "journal_mode", "WAL")?;
+    connection.pragma_update(None, "synchronous", "NORMAL")?;
+    connection.pragma_update(None, "busy_timeout", 5000_u32)?;
+    Ok(())
+}
+
+fn read_schema_version(connection: &Connection) -> Result<u32, AppError> {
+    let has_meta: bool = connection.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM sqlite_master
+            WHERE type = 'table' AND name = 'app_meta'
+        )",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_meta {
+        return Ok(0);
+    }
+    let raw: Option<String> = connection
+        .query_row(
+            "SELECT value FROM app_meta WHERE key = 'schema_version'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match raw {
+        Some(value) => value
+            .parse::<u32>()
+            .map_err(|_| AppError::Migration(format!("schema_version 不是有效整数：{value}"))),
+        None => Ok(0),
+    }
+}
+
+fn apply_migrations(connection: &mut Connection, current_version: u32) -> Result<(), AppError> {
+    for (version, name, sql) in MIGRATIONS
+        .iter()
+        .filter(|(version, _, _)| *version > current_version)
+    {
+        let applied_at = now_utc();
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| AppError::Migration(error.to_string()))?;
+        transaction
+            .execute_batch(sql)
+            .map_err(|error| AppError::Migration(format!("迁移 {version} {name}：{error}")))?;
+        transaction
+            .execute(
+                "INSERT INTO migration_history(version, name, applied_at)
+                 VALUES (?1, ?2, ?3)",
+                params![version, name, applied_at],
+            )
+            .map_err(|error| AppError::Migration(format!("记录迁移 {version}：{error}")))?;
+        transaction
+            .execute(
+                "INSERT INTO app_meta(key, value) VALUES ('schema_version', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![version.to_string()],
+            )
+            .map_err(|error| AppError::Migration(format!("更新 schema_version：{error}")))?;
+        transaction
+            .commit()
+            .map_err(|error| AppError::Migration(format!("提交迁移 {version}：{error}")))?;
+    }
+    Ok(())
+}
+
+fn ensure_metadata(connection: &mut Connection) -> Result<String, AppError> {
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let created_at = now_utc();
+    let generated_uuid = Uuid::new_v4().to_string();
+    transaction.execute(
+        "INSERT OR IGNORE INTO app_meta(key, value) VALUES ('instance_uuid', ?1)",
+        params![generated_uuid],
+    )?;
+    transaction.execute(
+        "INSERT OR IGNORE INTO app_meta(key, value) VALUES ('created_at', ?1)",
+        params![created_at],
+    )?;
+    transaction.execute(
+        "INSERT OR IGNORE INTO app_meta(key, value) VALUES ('last_backup_at', '')",
+        [],
+    )?;
+    let instance_uuid: String = transaction.query_row(
+        "SELECT value FROM app_meta WHERE key = 'instance_uuid'",
+        [],
+        |row| row.get(0),
+    )?;
+    transaction.commit()?;
+    Ok(instance_uuid)
+}
+
+fn ensure_daily_backup(connection: &mut Connection, paths: &DataPaths) -> Result<(), AppError> {
+    let last_backup: String = connection.query_row(
+        "SELECT value FROM app_meta WHERE key = 'last_backup_at'",
+        [],
+        |row| row.get(0),
+    )?;
+    let needs_backup = DateTime::parse_from_rfc3339(&last_backup)
+        .map(|timestamp| {
+            Utc::now().signed_duration_since(timestamp.with_timezone(&Utc)) >= Duration::hours(24)
+        })
+        .unwrap_or(true);
+    if !needs_backup {
+        return Ok(());
+    }
+    backup::create_daily_backup(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    transaction.execute(
+        "UPDATE app_meta SET value = ?1 WHERE key = 'last_backup_at'",
+        params![now_utc()],
+    )?;
+    transaction.commit()?;
+    Ok(())
+}
+
+pub fn now_utc() -> String {
+    Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use rusqlite::{params, Connection};
+    use uuid::Uuid;
+
+    use crate::data_root::DataPaths;
+
+    use super::initialize_database;
+
+    fn test_paths(name: &str) -> (std::path::PathBuf, DataPaths) {
+        let selected =
+            std::env::temp_dir().join(format!("literature-mind-db-{name}-{}", Uuid::new_v4()));
+        let paths = DataPaths::from_selected_root(&selected).expect("test root should validate");
+        paths.ensure_layout().expect("test layout should create");
+        (selected, paths)
+    }
+
+    #[test]
+    fn initializes_full_schema_pragmas_and_daily_backup() {
+        let (selected, paths) = test_paths("schema");
+        let runtime = initialize_database(&paths).expect("database should initialize");
+        assert_eq!(runtime.schema_version, 1);
+        assert!(!runtime.instance_uuid.is_empty());
+        let journal: String = runtime
+            .connection
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .expect("journal mode should read");
+        let foreign_keys: i64 = runtime
+            .connection
+            .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+            .expect("foreign keys should read");
+        assert_eq!(journal.to_lowercase(), "wal");
+        assert_eq!(foreign_keys, 1);
+        for table in [
+            "projects",
+            "modules",
+            "papers",
+            "paper_creators",
+            "attachments",
+            "zotero_notes",
+            "project_papers",
+            "project_paper_modules",
+            "knowledge_entries",
+            "notes",
+            "paper_relations",
+            "graph_nodes",
+            "graph_views",
+            "search_documents",
+            "search_fts",
+        ] {
+            let exists: bool = runtime
+                .connection
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = ?1)",
+                    params![table],
+                    |row| row.get(0),
+                )
+                .expect("schema query should work");
+            assert!(exists, "{table} should exist");
+        }
+        assert!(fs::read_dir(&paths.backups_auto)
+            .expect("auto backups should list")
+            .any(|entry| entry.expect("backup entry should read").path().is_file()));
+        drop(runtime);
+        fs::remove_dir_all(selected).expect("test database should clean");
+    }
+
+    #[test]
+    fn persists_instance_uuid_and_project_data_across_reopen() {
+        let (selected, paths) = test_paths("persistence");
+        let runtime = initialize_database(&paths).expect("database should initialize");
+        let instance_uuid = runtime.instance_uuid.clone();
+        runtime
+            .connection
+            .execute(
+                "INSERT INTO projects(
+                    id, name, description, status, sort_order, created_at, updated_at
+                 ) VALUES ('project-1', 'Persistent', '', 'active', 0, 'now', 'now')",
+                [],
+            )
+            .expect("project should insert");
+        drop(runtime);
+        let reopened = initialize_database(&paths).expect("database should reopen");
+        let project_name: String = reopened
+            .connection
+            .query_row(
+                "SELECT name FROM projects WHERE id = 'project-1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("project should persist");
+        assert_eq!(project_name, "Persistent");
+        assert_eq!(reopened.instance_uuid, instance_uuid);
+        drop(reopened);
+        fs::remove_dir_all(selected).expect("test persistence should clean");
+    }
+
+    #[test]
+    fn creates_verified_backup_before_migrating_existing_database() {
+        let (selected, paths) = test_paths("migration-backup");
+        let legacy = Connection::open(&paths.database).expect("legacy database should open");
+        legacy
+            .execute_batch(
+                "CREATE TABLE legacy_marker(value TEXT NOT NULL);
+                 INSERT INTO legacy_marker(value) VALUES ('preserve-me');",
+            )
+            .expect("legacy marker should create");
+        drop(legacy);
+
+        let runtime = initialize_database(&paths).expect("migration should succeed");
+        drop(runtime);
+        let migration_backup = fs::read_dir(&paths.backups_auto)
+            .expect("backup directory should list")
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("migration-pre-v0-"))
+            })
+            .expect("migration backup should exist");
+        let backup = Connection::open(migration_backup).expect("migration backup should open");
+        let marker: String = backup
+            .query_row("SELECT value FROM legacy_marker", [], |row| row.get(0))
+            .expect("legacy marker should survive backup");
+        assert_eq!(marker, "preserve-me");
+        drop(backup);
+        fs::remove_dir_all(selected).expect("test migration should clean");
+    }
+
+    #[test]
+    fn creates_and_lists_verified_manual_backup() {
+        let (selected, paths) = test_paths("manual-backup");
+        let runtime = initialize_database(&paths).expect("database should initialize");
+        let created = super::backup::create_manual_backup(&runtime.connection, &paths)
+            .expect("manual backup should create");
+        assert_eq!(created.kind, "manual");
+        assert!(std::path::Path::new(&created.path).is_file());
+        let backups = super::backup::list_backups(&paths).expect("backups should list");
+        assert!(backups
+            .iter()
+            .any(|backup| backup.name == created.name && backup.kind == "manual"));
+        drop(runtime);
+        fs::remove_dir_all(selected).expect("test manual backup should clean");
+    }
+}

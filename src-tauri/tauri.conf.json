@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "LiteratureMind · Phase 0 技术探针",
+        "title": "LiteratureMind · 本地科研工作区",
         "width": 1180,
         "height": 780,
         "minWidth": 880,
@@ -28,4 +28,3 @@
     "active": false
   }
 }
-
