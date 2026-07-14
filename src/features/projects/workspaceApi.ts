@@ -53,4 +53,6 @@ export const workspaceApi = {
     invoke<ProjectGraph>("save_node_positions", { projectId, positions }),
   saveGraphView: (projectId: string, view: GraphView) =>
     invoke<ProjectGraph>("save_graph_view", { projectId, view }),
+  autoArrangeGraph: (projectId: string) =>
+    invoke<ProjectGraph>("auto_arrange_graph", { projectId }),
 };

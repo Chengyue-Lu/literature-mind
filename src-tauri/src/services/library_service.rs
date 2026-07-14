@@ -126,7 +126,13 @@ pub fn import_paper(
         &paper_id,
         &input.module_ids,
     )?;
-    repository::ensure_paper_graph_node(&transaction, &input.project_id, &paper_id, &now)?;
+    repository::ensure_paper_graph_node(
+        &transaction,
+        &input.project_id,
+        &paper_id,
+        &input.module_ids,
+        &now,
+    )?;
     transaction.commit()?;
 
     Ok(ImportedPaper {
@@ -174,6 +180,47 @@ pub fn open_attachment(connection: &Connection, attachment_id: &str) -> Result<(
             source,
         })?;
     Ok(())
+}
+
+pub fn remove_from_project(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    project_id: String,
+    paper_id: String,
+) -> Result<(), AppError> {
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::remove_from_project(&transaction, &project_id, &paper_id)?;
+    transaction.commit()?;
+    Ok(())
+}
+
+pub fn update_visual_attributes(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    project_id: String,
+    paper_id: String,
+    importance: i64,
+    reading_level: i64,
+) -> Result<crate::models::workspace::ProjectGraph, AppError> {
+    if !(1..=5).contains(&importance) {
+        return Err(AppError::Validation("项目重要度必须为 1–5".to_string()));
+    }
+    if !(0..=4).contains(&reading_level) {
+        return Err(AppError::Validation("阅读等级必须为 0–4".to_string()));
+    }
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::update_project_importance(
+        &transaction,
+        &project_id,
+        &paper_id,
+        importance,
+        &now_utc(),
+    )?;
+    repository::update_reading_level(&transaction, &paper_id, reading_level)?;
+    transaction.commit()?;
+    workspace_repository::get_project_graph(connection, &project_id)
 }
 
 fn validate_import(connection: &Connection, input: &ImportPaperInput) -> Result<(), AppError> {

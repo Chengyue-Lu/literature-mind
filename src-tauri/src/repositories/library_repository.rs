@@ -311,6 +311,7 @@ pub fn ensure_paper_graph_node(
     connection: &Connection,
     project_id: &str,
     paper_id: &str,
+    module_ids: &[String],
     now: &str,
 ) -> Result<(), AppError> {
     let count: i64 = connection.query_row(
@@ -319,8 +320,35 @@ pub fn ensure_paper_graph_node(
         |row| row.get(0),
     )?;
     let index = count.saturating_sub(1);
-    let x = -300.0 + (index % 5) as f64 * 150.0;
-    let y = 190.0 + (index / 5) as f64 * 120.0;
+    let (x, y) = if let Some(module_id) = module_ids.first() {
+        let center: (f64, f64) = connection
+            .query_row(
+                "SELECT x, y FROM graph_nodes
+                 WHERE project_id = ?1 AND node_type = 'module' AND node_ref_id = ?2",
+                params![project_id, module_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap_or((0.0, 0.0));
+        let sibling_count: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM project_paper_modules WHERE module_id = ?1",
+            params![module_id],
+            |row| row.get(0),
+        )?;
+        let sibling_index = sibling_count.saturating_sub(1);
+        let ring = sibling_index / 8;
+        let slot = sibling_index % 8;
+        let radius = 115.0 + ring as f64 * 70.0;
+        let angle = std::f64::consts::TAU * slot as f64 / 8.0 + ring as f64 * 0.2;
+        (
+            center.0 + angle.cos() * radius,
+            center.1 + angle.sin() * radius,
+        )
+    } else {
+        (
+            -300.0 + (index % 5) as f64 * 150.0,
+            190.0 + (index / 5) as f64 * 120.0,
+        )
+    };
     connection.execute(
         "INSERT OR IGNORE INTO graph_nodes(
             project_id, node_type, node_ref_id, x, y,
@@ -368,4 +396,61 @@ pub fn attachment_path(connection: &Connection, attachment_id: &str) -> Result<P
         return Err(AppError::NotFound("Zotero 未返回附件本地路径".to_string()));
     }
     Ok(PathBuf::from(path))
+}
+
+pub fn remove_from_project(
+    connection: &Connection,
+    project_id: &str,
+    paper_id: &str,
+) -> Result<(), AppError> {
+    connection.execute(
+        "DELETE FROM graph_nodes
+         WHERE project_id = ?1 AND node_type = 'paper' AND node_ref_id = ?2",
+        params![project_id, paper_id],
+    )?;
+    let changed = connection.execute(
+        "DELETE FROM project_papers WHERE project_id = ?1 AND paper_id = ?2",
+        params![project_id, paper_id],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!(
+            "项目 {project_id} 中的文献 {paper_id}"
+        )));
+    }
+    Ok(())
+}
+
+pub fn update_project_importance(
+    connection: &Connection,
+    project_id: &str,
+    paper_id: &str,
+    importance: i64,
+    now: &str,
+) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "UPDATE project_papers SET importance = ?3, updated_at = ?4
+         WHERE project_id = ?1 AND paper_id = ?2",
+        params![project_id, paper_id, importance, now],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!(
+            "项目 {project_id} 中的文献 {paper_id}"
+        )));
+    }
+    Ok(())
+}
+
+pub fn update_reading_level(
+    connection: &Connection,
+    paper_id: &str,
+    reading_level: i64,
+) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "UPDATE papers SET reading_level = ?2 WHERE id = ?1",
+        params![paper_id, reading_level],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("文献 {paper_id}")));
+    }
+    Ok(())
 }

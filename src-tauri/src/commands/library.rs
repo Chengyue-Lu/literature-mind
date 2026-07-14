@@ -87,3 +87,45 @@ pub fn open_local_attachment(
             error.to_string()
         })
 }
+
+#[tauri::command]
+pub fn remove_paper_from_project(
+    project_id: String,
+    paper_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .with_runtime_mut(|runtime| {
+            let paths = runtime.paths.clone();
+            library_service::remove_from_project(
+                &mut runtime.database.connection,
+                &paths,
+                project_id,
+                paper_id,
+            )
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn update_paper_visual_attributes(
+    project_id: String,
+    paper_id: String,
+    importance: i64,
+    reading_level: i64,
+    state: State<'_, AppState>,
+) -> Result<crate::models::workspace::ProjectGraph, String> {
+    state
+        .with_runtime_mut(|runtime| {
+            let paths = runtime.paths.clone();
+            library_service::update_visual_attributes(
+                &mut runtime.database.connection,
+                &paths,
+                project_id,
+                paper_id,
+                importance,
+                reading_level,
+            )
+        })
+        .map_err(|error| error.to_string())
+}

@@ -6,6 +6,7 @@ import type {
   PaperAttachment,
   ZoteroSearchResult,
 } from "../../types/library";
+import type { ProjectGraph } from "../../types/workspace";
 
 export const libraryApi = {
   searchZotero: (query: string, projectId: string) =>
@@ -16,4 +17,17 @@ export const libraryApi = {
     invoke<PaperAttachment[]>("list_paper_attachments", { paperId }),
   openAttachment: (attachmentId: string) =>
     invoke<void>("open_local_attachment", { attachmentId }),
+  removeFromProject: (projectId: string, paperId: string) =>
+    invoke<void>("remove_paper_from_project", { projectId, paperId }),
+  updateVisualAttributes: (
+    projectId: string,
+    paperId: string,
+    importance: number,
+    readingLevel: number,
+  ) => invoke<ProjectGraph>("update_paper_visual_attributes", {
+    projectId,
+    paperId,
+    importance,
+    readingLevel,
+  }),
 };

@@ -184,6 +184,17 @@ pub fn save_graph_view(
     })
 }
 
+#[tauri::command]
+pub fn auto_arrange_graph(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> Result<ProjectGraph, String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::auto_arrange_graph(&mut runtime.database.connection, &paths, project_id)
+    })
+}
+
 fn write_command<T>(
     state: &State<'_, AppState>,
     operation: impl FnOnce(&mut crate::state::AppRuntime) -> Result<T, crate::error::AppError>,

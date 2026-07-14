@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { AppStatus } from "../../types/app";
+import type { ImportedPaper } from "../../types/library";
 import type {
   GraphNode,
   Project,
@@ -9,6 +10,7 @@ import type {
 } from "../../types/workspace";
 import { GraphCanvas } from "../graph/GraphCanvas";
 import { ZoteroSearchDialog } from "../library/ZoteroSearchDialog";
+import { libraryApi } from "../library/libraryApi";
 import { ModuleTree } from "../modules/ModuleTree";
 import { workspaceApi } from "./workspaceApi";
 import {
@@ -28,7 +30,7 @@ interface WorkspaceProps {
 }
 
 interface Selection {
-  type: "project" | "module";
+  type: "project" | "module" | "paper";
   id: string;
 }
 
@@ -62,6 +64,13 @@ export function Workspace({
         ? modules.find((module) => module.id === selection.id) ?? null
         : null,
     [modules, selection],
+  );
+  const selectedPaper = useMemo(
+    () =>
+      selection?.type === "paper"
+        ? graph?.nodes.find((node) => node.nodeType === "paper" && node.refId === selection.id) ?? null
+        : null,
+    [graph, selection],
   );
 
   const refreshProjects = useCallback(async (preferredId?: string) => {
@@ -212,7 +221,7 @@ export function Workspace({
   const selectGraphNode = (node: GraphNode) => {
     setSettingsOpen(false);
     setSelection({
-      type: node.nodeType === "project" ? "project" : "module",
+      type: node.nodeType,
       id: node.refId,
     });
   };
@@ -365,6 +374,11 @@ export function Workspace({
                   return graph;
                 }
               }}
+              onSavePositions={async (positions) => {
+                const saved = await workspaceApi.saveNodePositions(graph.projectId, positions);
+                setGraph(saved);
+                return saved;
+              }}
               onSaveView={async (view) => {
                 try {
                   const saved = await workspaceApi.saveGraphView(graph.projectId, view);
@@ -373,6 +387,28 @@ export function Workspace({
                 } catch (reason) {
                   setError(String(reason));
                   return graph;
+                }
+              }}
+              onAutoArrange={async () => {
+                const saved = await workspaceApi.autoArrangeGraph(graph.projectId);
+                setGraph(saved);
+                return saved;
+              }}
+              onRemovePaper={async (paperId) => {
+                if (!window.confirm("从当前项目移除该文献？全局文献及其他项目数据不会删除。")) return;
+                await libraryApi.removeFromProject(graph.projectId, paperId);
+                setSelection({ type: "project", id: graph.projectId });
+                await refreshProjects(graph.projectId);
+                await refreshCurrentWorkspace();
+              }}
+              onOpenPdf={async (paperId) => {
+                try {
+                  const attachments = await libraryApi.listAttachments(paperId);
+                  const pdf = attachments.find((attachment) => attachment.contentType === "application/pdf" && attachment.localPathAvailable);
+                  if (!pdf) throw new Error("该文献没有可用的本地 PDF 路径");
+                  await libraryApi.openAttachment(pdf.id);
+                } catch (reason) {
+                  setError(String(reason));
                 }
               }}
             />
@@ -408,6 +444,39 @@ export function Workspace({
               <button className="secondary full-width" type="button" onClick={onOpenProbe}>
                 打开只读 Zotero 技术探针
               </button>
+            </div>
+          ) : selectedPaper ? (
+            <div className="inspector-content">
+              <span className="eyebrow">Literature bubble</span>
+              <h2>{selectedPaper.label}</h2>
+              <dl>
+                <dt>项目重要度</dt>
+                <dd>{selectedPaper.importance ?? 3} / 5（控制气泡大小）</dd>
+                <dt>阅读等级</dt>
+                <dd>{selectedPaper.readingLevel ?? 0} / 4（控制边框层级）</dd>
+                <dt>来源</dt>
+                <dd>{selectedPaper.sourceState === "available" ? "Zotero 可用" : "Zotero 源缺失"}</dd>
+                <dt>标记</dt>
+                <dd>{[selectedPaper.hasPdf ? "PDF" : "", selectedPaper.inMultipleProjects ? "多项目" : ""].filter(Boolean).join(" · ") || "无"}</dd>
+              </dl>
+              <label className="inspector-field">
+                <span>重要度</span>
+                <select value={selectedPaper.importance ?? 3} onChange={async (event) => {
+                  if (!currentProjectId) return;
+                  setGraph(await libraryApi.updateVisualAttributes(currentProjectId, selectedPaper.refId, Number(event.target.value), selectedPaper.readingLevel ?? 0));
+                }}>
+                  {[1,2,3,4,5].map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <label className="inspector-field">
+                <span>阅读等级</span>
+                <select value={selectedPaper.readingLevel ?? 0} onChange={async (event) => {
+                  if (!currentProjectId) return;
+                  setGraph(await libraryApi.updateVisualAttributes(currentProjectId, selectedPaper.refId, selectedPaper.importance ?? 3, Number(event.target.value)));
+                }}>
+                  {[0,1,2,3,4].map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
             </div>
           ) : selectedModule ? (
             <div className="inspector-content">
@@ -520,9 +589,10 @@ export function Workspace({
           project={currentProject}
           modules={modules}
           onClose={() => setSearchOpen(false)}
-          onImported={async () => {
+          onImported={async (paper: ImportedPaper) => {
             await refreshProjects(currentProject.id);
             await refreshCurrentWorkspace();
+            setSelection({ type: "paper", id: paper.paperId });
           }}
         />
       ) : null}

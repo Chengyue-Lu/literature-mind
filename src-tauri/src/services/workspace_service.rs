@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use rusqlite::{Connection, TransactionBehavior};
 use uuid::Uuid;
 
@@ -226,9 +228,9 @@ pub fn save_node_positions(
         ));
     }
     for position in &positions {
-        if !matches!(position.node_type.as_str(), "project" | "module") {
+        if !matches!(position.node_type.as_str(), "project" | "module" | "paper") {
             return Err(AppError::Validation(
-                "Phase 2 只允许保存项目和模块节点位置。".to_string(),
+                "只允许保存项目、模块和文献节点位置。".to_string(),
             ));
         }
         if !position.x.is_finite()
@@ -255,6 +257,74 @@ pub fn save_node_positions(
     }
     transaction.commit()?;
     repository::get_project_graph(connection, &project_id)
+}
+
+pub fn auto_arrange_graph(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    project_id: String,
+) -> Result<ProjectGraph, AppError> {
+    let graph = repository::get_project_graph(connection, &project_id)?;
+    let modules = graph
+        .nodes
+        .iter()
+        .filter(|node| node.node_type == "module")
+        .collect::<Vec<_>>();
+    let mut centers = HashMap::new();
+    centers.insert(project_id.clone(), (0.0, 0.0));
+    let module_count = modules.len().max(1);
+    let mut positions = Vec::new();
+    for (index, node) in modules.iter().enumerate() {
+        if node.pinned {
+            centers.insert(node.ref_id.clone(), (node.x, node.y));
+            continue;
+        }
+        let angle = std::f64::consts::TAU * index as f64 / module_count as f64;
+        let position = (angle.cos() * 280.0, angle.sin() * 280.0);
+        centers.insert(node.ref_id.clone(), position);
+        positions.push(NodePositionInput {
+            node_type: "module".to_string(),
+            ref_id: node.ref_id.clone(),
+            x: position.0,
+            y: position.1,
+        });
+    }
+    let mut parent_by_paper = HashMap::new();
+    for edge in &graph.edges {
+        if graph
+            .nodes
+            .iter()
+            .any(|node| node.ref_id == edge.target_ref_id && node.node_type == "paper")
+        {
+            parent_by_paper
+                .entry(edge.target_ref_id.clone())
+                .or_insert_with(|| edge.source_ref_id.clone());
+        }
+    }
+    let mut group_indexes: HashMap<String, usize> = HashMap::new();
+    for node in graph.nodes.iter().filter(|node| node.node_type == "paper") {
+        if node.pinned {
+            continue;
+        }
+        let parent = parent_by_paper
+            .get(&node.ref_id)
+            .cloned()
+            .unwrap_or_else(|| project_id.clone());
+        let index = group_indexes.entry(parent.clone()).or_default();
+        let ring = *index / 10;
+        let slot = *index % 10;
+        let radius = 115.0 + ring as f64 * 72.0;
+        let angle = std::f64::consts::TAU * slot as f64 / 10.0 + ring as f64 * 0.22;
+        let center = centers.get(&parent).copied().unwrap_or((0.0, 0.0));
+        positions.push(NodePositionInput {
+            node_type: "paper".to_string(),
+            ref_id: node.ref_id.clone(),
+            x: center.0 + angle.cos() * radius,
+            y: center.1 + angle.sin() * radius,
+        });
+        *index += 1;
+    }
+    save_node_positions(connection, paths, project_id, positions)
 }
 
 pub fn save_graph_view(

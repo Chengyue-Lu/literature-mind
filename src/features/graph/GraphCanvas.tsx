@@ -12,7 +12,11 @@ interface GraphCanvasProps {
   selectedRefId: string | null;
   onSelect: (node: GraphNode) => void;
   onSavePosition: (position: NodePositionInput) => Promise<ProjectGraph>;
+  onSavePositions: (positions: NodePositionInput[]) => Promise<ProjectGraph>;
   onSaveView: (view: GraphView) => Promise<ProjectGraph>;
+  onAutoArrange: () => Promise<ProjectGraph>;
+  onRemovePaper: (paperId: string) => Promise<void>;
+  onOpenPdf: (paperId: string) => Promise<void>;
 }
 
 interface DragState {
@@ -34,10 +38,19 @@ export function GraphCanvas({
   selectedRefId,
   onSelect,
   onSavePosition,
+  onSavePositions,
   onSaveView,
+  onAutoArrange,
+  onRemovePaper,
+  onOpenPdf,
 }: GraphCanvasProps) {
   const [displayGraph, setDisplayGraph] = useState(graph);
   const dragRef = useRef<DragState | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [pdfOnly, setPdfOnly] = useState(false);
+  const [contextNode, setContextNode] = useState<GraphNode | null>(null);
+  const [contextPoint, setContextPoint] = useState({ x: 0, y: 0 });
+  const [undoPositions, setUndoPositions] = useState<NodePositionInput[] | null>(null);
 
   useEffect(() => setDisplayGraph(graph), [graph]);
 
@@ -113,6 +126,28 @@ export function GraphCanvas({
     setDisplayGraph(saved);
   };
 
+  const visibleNodes = displayGraph.nodes.filter(
+    (node) => !node.hidden && (!pdfOnly || node.nodeType !== "paper" || node.hasPdf),
+  );
+  const visibleIds = new Set(visibleNodes.map((node) => node.refId));
+
+  const autoArrange = async () => {
+    setUndoPositions(
+      displayGraph.nodes
+        .filter((node) => node.nodeType !== "project")
+        .map((node) => ({ nodeType: node.nodeType, refId: node.refId, x: node.x, y: node.y })),
+    );
+    setDisplayGraph(await onAutoArrange());
+  };
+
+  const undoArrange = async () => {
+    if (!undoPositions) {
+      return;
+    }
+    setDisplayGraph(await onSavePositions(undoPositions));
+    setUndoPositions(null);
+  };
+
   return (
     <section className="graph-stage" aria-label="项目图谱">
       <div className="graph-controls">
@@ -142,25 +177,28 @@ export function GraphCanvas({
         >
           居中
         </button>
+        <button type="button" onClick={() => void autoArrange()}>一次性整理</button>
+        <button type="button" disabled={!undoPositions} onClick={() => void undoArrange()}>撤销整理</button>
+        <label className="graph-filter">
+          <input type="checkbox" checked={pdfOnly} onChange={(event) => setPdfOnly(event.target.checked)} />
+          仅 PDF
+        </label>
       </div>
 
-      <div className="graph-viewport">
+      <div className="graph-viewport" ref={viewportRef} onClick={() => setContextNode(null)}>
         {displayGraph.view.showMembershipEdges ? (
           <svg className="graph-edges" viewBox={"0 0 " + WIDTH + " " + HEIGHT}>
-            {displayGraph.nodes
-              .filter((node) => node.parentRefId)
-              .map((node) => {
-                const parent = displayGraph.nodes.find(
-                  (candidate) => candidate.refId === node.parentRefId,
-                );
-                if (!parent) {
+            {displayGraph.edges.map((edge) => {
+                const sourceNode = displayGraph.nodes.find((node) => node.refId === edge.sourceRefId);
+                const targetNode = displayGraph.nodes.find((node) => node.refId === edge.targetRefId);
+                if (!sourceNode || !targetNode || !visibleIds.has(sourceNode.refId) || !visibleIds.has(targetNode.refId)) {
                   return null;
                 }
-                const source = screenPoint(parent);
-                const target = screenPoint(node);
+                const source = screenPoint(sourceNode);
+                const target = screenPoint(targetNode);
                 return (
                   <line
-                    key={node.refId}
+                    key={edge.id}
                     x1={source.x}
                     y1={source.y}
                     x2={target.x}
@@ -171,11 +209,13 @@ export function GraphCanvas({
           </svg>
         ) : null}
 
-        {displayGraph.nodes.map((node) => {
+        {visibleNodes.map((node) => {
           const point = screenPoint(node);
           const className =
             "graph-node " +
-            (node.nodeType === "project" ? "is-project " : "is-module ") +
+            (node.nodeType === "project" ? "is-project " : node.nodeType === "module" ? "is-module " : "is-paper ") +
+            (node.importance ? `importance-${node.importance} ` : "") +
+            (node.readingLevel ? `reading-${node.readingLevel} ` : "") +
             (selectedRefId === node.refId ? "is-selected" : "");
           return (
             <button
@@ -187,9 +227,20 @@ export function GraphCanvas({
               onPointerDown={(event) => beginDrag(event, node)}
               onPointerMove={moveDrag}
               onPointerUp={(event) => void endDrag(event)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const rect = viewportRef.current?.getBoundingClientRect();
+                setContextPoint({ x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) });
+                setContextNode(node);
+                onSelect(node);
+              }}
             >
-              <span>{node.nodeType === "project" ? "PROJECT" : "MODULE"}</span>
+              <span>{node.nodeType.toUpperCase()}</span>
               <strong>{node.label}</strong>
+              {node.nodeType === "paper" ? (
+                <small>{node.hasPdf ? "PDF " : ""}{node.inMultipleProjects ? "MULTI " : ""}L{node.readingLevel ?? 0}</small>
+              ) : null}
             </button>
           );
         })}
@@ -198,6 +249,20 @@ export function GraphCanvas({
           <div className="graph-empty-hint">
             <strong>图谱准备就绪</strong>
             <span>从左侧创建研究模块，它们会以静态节点出现。</span>
+          </div>
+        ) : null}
+
+        {contextNode ? (
+          <div className="graph-context-menu" style={{ left: contextPoint.x, top: contextPoint.y }} onClick={(event) => event.stopPropagation()}>
+            <strong>{contextNode.label}</strong>
+            {contextNode.nodeType === "paper" ? (
+              <>
+                <button type="button" disabled={!contextNode.hasPdf} onClick={() => void onOpenPdf(contextNode.refId)}>打开 PDF</button>
+                <button type="button" disabled>创建关系（Phase 6）</button>
+                <button type="button" disabled>刷新 Zotero（Phase 8）</button>
+                <button className="danger" type="button" onClick={() => void onRemovePaper(contextNode.refId)}>从项目移除</button>
+              </>
+            ) : null}
           </div>
         ) : null}
       </div>

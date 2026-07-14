@@ -10,8 +10,13 @@ use crate::zotero::parser::{
     AttachmentData, CreatorData, LibraryPaperData, MetricMatch, ZoteroNoteData,
 };
 
-use super::library_service::{enrich_search_results, import_paper, resolve_attachment_path};
-use super::workspace_service::{create_module, create_project, ModuleInput};
+use super::library_service::{
+    enrich_search_results, import_paper, remove_from_project, resolve_attachment_path,
+    update_visual_attributes,
+};
+use super::workspace_service::{
+    auto_arrange_graph, create_module, create_project, get_project_graph, ModuleInput,
+};
 
 fn test_runtime(name: &str) -> (std::path::PathBuf, DataPaths, DatabaseRuntime) {
     let selected =
@@ -175,10 +180,72 @@ fn one_global_paper_can_join_two_projects_with_independent_importance() {
         .expect("graph count should query");
     assert_eq!(graph_count, 2);
 
+    let first_graph =
+        get_project_graph(&database.connection, first.id.clone()).expect("first graph should load");
+    let paper_node = first_graph
+        .nodes
+        .iter()
+        .find(|node| node.node_type == "paper")
+        .expect("paper bubble should exist");
+    assert_eq!(paper_node.importance, Some(5));
+    assert_eq!(paper_node.reading_level, Some(0));
+    assert!(paper_node.has_pdf);
+    assert!(paper_node.in_multiple_projects);
+    assert_eq!(paper_node.color_keys, ["sage"]);
+    assert_eq!(first_graph.edges.len(), 2);
+
+    let arranged = auto_arrange_graph(&mut database.connection, &paths, first.id.clone())
+        .expect("explicit layout should run once");
+    let arranged_paper = arranged
+        .nodes
+        .iter()
+        .find(|node| node.node_type == "paper")
+        .expect("arranged paper should exist");
+    assert_ne!((arranged_paper.x, arranged_paper.y), (0.0, 0.0));
+    let updated = update_visual_attributes(
+        &mut database.connection,
+        &paths,
+        first.id.clone(),
+        first_import.paper_id.clone(),
+        4,
+        3,
+    )
+    .expect("visual attributes should update");
+    let updated_paper = updated
+        .nodes
+        .iter()
+        .find(|node| node.node_type == "paper")
+        .expect("updated paper should exist");
+    assert_eq!(updated_paper.importance, Some(4));
+    assert_eq!(updated_paper.reading_level, Some(3));
+
     let search = enrich_search_results(&database.connection, &first.id, vec![paper])
         .expect("search should enrich");
     assert!(search[0].in_current_project);
     assert_eq!(search[0].other_project_count, 1);
+
+    remove_from_project(
+        &mut database.connection,
+        &paths,
+        first.id.clone(),
+        first_import.paper_id.clone(),
+    )
+    .expect("paper should leave only first project");
+    let counts: (i64, i64) = database
+        .connection
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM papers),
+                    (SELECT COUNT(*) FROM project_papers)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("global and membership counts should query");
+    assert_eq!(counts, (1, 1));
+    assert!(get_project_graph(&database.connection, first.id)
+        .expect("first graph should remain")
+        .nodes
+        .iter()
+        .all(|node| node.node_type != "paper"));
 
     drop(database);
     fs::remove_dir_all(selected).expect("test library should clean");

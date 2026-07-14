@@ -23,7 +23,7 @@ export interface ResearchModule {
 }
 
 export interface GraphNode {
-  nodeType: "project" | "module";
+  nodeType: "project" | "module" | "paper";
   refId: string;
   label: string;
   parentRefId: string | null;
@@ -32,6 +32,19 @@ export interface GraphNode {
   pinned: boolean;
   collapsed: boolean;
   hidden: boolean;
+  importance: number | null;
+  readingLevel: number | null;
+  colorKeys: string[];
+  sourceState: string | null;
+  hasPdf: boolean;
+  inMultipleProjects: boolean;
+}
+
+export interface GraphEdge {
+  id: string;
+  sourceRefId: string;
+  targetRefId: string;
+  edgeType: "membership" | "relation";
 }
 
 export interface GraphView {
@@ -45,13 +58,13 @@ export interface GraphView {
 export interface ProjectGraph {
   projectId: string;
   nodes: GraphNode[];
+  edges: GraphEdge[];
   view: GraphView;
 }
 
 export interface NodePositionInput {
-  nodeType: "project" | "module";
+  nodeType: "project" | "module" | "paper";
   refId: string;
   x: number;
   y: number;
 }
-

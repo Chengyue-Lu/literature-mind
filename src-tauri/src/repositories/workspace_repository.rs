@@ -1,7 +1,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::AppError;
-use crate::models::workspace::{GraphNode, GraphView, Module, Project, ProjectGraph};
+use crate::models::workspace::{GraphEdge, GraphNode, GraphView, Module, Project, ProjectGraph};
 
 pub fn list_projects(connection: &Connection) -> Result<Vec<Project>, AppError> {
     let mut statement = connection.prepare(
@@ -112,7 +112,8 @@ pub fn get_project_graph(
         "SELECT
             'project', p.id, p.name, NULL,
             COALESCE(g.x, 0), COALESCE(g.y, 0),
-            COALESCE(g.pinned, 1), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0)
+            COALESCE(g.pinned, 1), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0),
+            NULL, NULL, '', NULL, 0, 0
          FROM projects p
          LEFT JOIN graph_nodes g
            ON g.project_id = p.id AND g.node_type = 'project' AND g.node_ref_id = p.id
@@ -121,12 +122,41 @@ pub fn get_project_graph(
          SELECT
             'module', m.id, m.name, COALESCE(m.parent_id, m.project_id),
             COALESCE(g.x, 0), COALESCE(g.y, 0),
-            COALESCE(g.pinned, 0), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0)
+            COALESCE(g.pinned, 0), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0),
+            NULL, NULL, m.color_key, NULL, 0, 0
          FROM modules m
          LEFT JOIN graph_nodes g
            ON g.project_id = m.project_id AND g.node_type = 'module'
           AND g.node_ref_id = m.id
          WHERE m.project_id = ?1
+         UNION ALL
+         SELECT
+            'paper', p.id,
+            TRIM(
+              CASE WHEN p.creators_display = '' THEN ''
+                   ELSE SUBSTR(p.creators_display, 1, INSTR(p.creators_display || ',', ',') - 1)
+              END || CASE WHEN p.year IS NULL THEN '' ELSE ' ' || p.year END
+            ) || CHAR(10) || COALESCE(NULLIF(p.short_title, ''), p.title),
+            pp.project_id,
+            COALESCE(g.x, 0), COALESCE(g.y, 0),
+            COALESCE(g.pinned, 0), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0),
+            pp.importance, p.reading_level,
+            COALESCE((
+              SELECT GROUP_CONCAT(DISTINCT m.color_key)
+              FROM project_paper_modules ppm
+              JOIN modules m ON m.id = ppm.module_id
+              WHERE ppm.project_id = pp.project_id AND ppm.paper_id = pp.paper_id
+            ), ''),
+            p.source_state,
+            EXISTS(SELECT 1 FROM attachments a
+                   WHERE a.paper_id = p.id AND a.content_type = 'application/pdf'),
+            (SELECT COUNT(*) FROM project_papers all_pp WHERE all_pp.paper_id = p.id) > 1
+         FROM project_papers pp
+         JOIN papers p ON p.id = pp.paper_id
+         LEFT JOIN graph_nodes g
+           ON g.project_id = pp.project_id AND g.node_type = 'paper'
+          AND g.node_ref_id = pp.paper_id
+         WHERE pp.project_id = ?1
          ORDER BY 1 DESC, 2",
     )?;
     let nodes = statement
@@ -141,6 +171,44 @@ pub fn get_project_graph(
                 pinned: row.get::<_, i64>(6)? != 0,
                 collapsed: row.get::<_, i64>(7)? != 0,
                 hidden: row.get::<_, i64>(8)? != 0,
+                importance: row.get(9)?,
+                reading_level: row.get(10)?,
+                color_keys: row
+                    .get::<_, String>(11)?
+                    .split(',')
+                    .filter(|value| !value.is_empty())
+                    .map(ToString::to_string)
+                    .collect(),
+                source_state: row.get(12)?,
+                has_pdf: row.get::<_, i64>(13)? != 0,
+                in_multiple_projects: row.get::<_, i64>(14)? != 0,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut edge_statement = connection.prepare(
+        "SELECT 'member:module:' || m.id,
+                COALESCE(m.parent_id, m.project_id), m.id, 'membership'
+         FROM modules m WHERE m.project_id = ?1
+         UNION ALL
+         SELECT 'member:paper-module:' || ppm.module_id || ':' || ppm.paper_id,
+                ppm.module_id, ppm.paper_id, 'membership'
+         FROM project_paper_modules ppm WHERE ppm.project_id = ?1
+         UNION ALL
+         SELECT 'member:paper-project:' || pp.paper_id,
+                pp.project_id, pp.paper_id, 'membership'
+         FROM project_papers pp
+         WHERE pp.project_id = ?1 AND NOT EXISTS(
+            SELECT 1 FROM project_paper_modules ppm
+            WHERE ppm.project_id = pp.project_id AND ppm.paper_id = pp.paper_id
+         )",
+    )?;
+    let edges = edge_statement
+        .query_map(params![project_id], |row| {
+            Ok(GraphEdge {
+                id: row.get(0)?,
+                source_ref_id: row.get(1)?,
+                target_ref_id: row.get(2)?,
+                edge_type: row.get(3)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -171,6 +239,7 @@ pub fn get_project_graph(
     Ok(ProjectGraph {
         project_id: project_id.to_string(),
         nodes,
+        edges,
         view,
     })
 }

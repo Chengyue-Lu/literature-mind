@@ -40,6 +40,21 @@ pub struct GraphNode {
     pub pinned: bool,
     pub collapsed: bool,
     pub hidden: bool,
+    pub importance: Option<i64>,
+    pub reading_level: Option<i64>,
+    pub color_keys: Vec<String>,
+    pub source_state: Option<String>,
+    pub has_pdf: bool,
+    pub in_multiple_projects: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphEdge {
+    pub id: String,
+    pub source_ref_id: String,
+    pub target_ref_id: String,
+    pub edge_type: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +72,7 @@ pub struct GraphView {
 pub struct ProjectGraph {
     pub project_id: String,
     pub nodes: Vec<GraphNode>,
+    pub edges: Vec<GraphEdge>,
     pub view: GraphView,
 }
 

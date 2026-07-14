@@ -233,6 +233,8 @@ main.workspace-shell {
 .graph-controls { position: absolute; z-index: 10; top: 13px; right: 13px; display: flex; align-items: center; gap: 5px; padding: 5px; border: 1px solid #353c40; background: #181c1edb; backdrop-filter: blur(8px); }
 .graph-controls button { min-width: 30px; padding: 5px 8px; color: #cbd0d4; background: #22272a; border-color: #3a4247; }
 .graph-controls span { min-width: 42px; color: var(--muted); font-size: 10px; text-align: center; }
+.graph-filter { display: flex; align-items: center; gap: 4px; padding: 0 5px; color: #9aa3a9; font-size: 9px; white-space: nowrap; }
+.graph-filter input { accent-color: #8fb49a; }
 .graph-edges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .graph-edges line { stroke: #52615a; stroke-width: 1.2; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
 .graph-node {
@@ -256,9 +258,24 @@ main.workspace-shell {
 .graph-node strong { overflow: hidden; text-overflow: ellipsis; font-size: 12px; white-space: nowrap; }
 .graph-node.is-project { min-width: 170px; padding: 16px 18px; border-color: #66816f; background: #1d2921; }
 .graph-node.is-project > span { color: #9bbca4; }
+.graph-node.is-paper { min-width: 104px; max-width: 170px; border-radius: 999px; padding: 13px 16px; border-color: #677079; background: #202528; text-align: center; white-space: pre-line; }
+.graph-node.is-paper strong { white-space: pre-line; font-size: 11px; line-height: 1.3; }
+.graph-node.is-paper small { color: #87949b; font-size: 8px; letter-spacing: .08em; }
+.graph-node.is-paper.importance-1 { min-width: 82px; padding: 9px 12px; }
+.graph-node.is-paper.importance-2 { min-width: 94px; }
+.graph-node.is-paper.importance-4 { min-width: 120px; padding: 16px 19px; }
+.graph-node.is-paper.importance-5 { min-width: 136px; padding: 19px 22px; }
+.graph-node.is-paper.reading-1 { box-shadow: 0 0 0 1px #8ca395, 0 10px 26px #0006; }
+.graph-node.is-paper.reading-2 { box-shadow: 0 0 0 2px #8ca395, 0 10px 26px #0006; }
+.graph-node.is-paper.reading-3 { box-shadow: 0 0 0 3px #91ad9b, 0 10px 26px #0006; }
+.graph-node.is-paper.reading-4 { box-shadow: 0 0 0 4px #9fc2aa, 0 10px 26px #0006; }
 .graph-node.is-selected { outline: 2px solid #a4c9ad; outline-offset: 3px; }
 .graph-empty-hint { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); display: grid; gap: 5px; padding: 12px 16px; border: 1px dashed #394147; color: var(--muted); background: #111517d9; font-size: 11px; text-align: center; }
 .graph-empty-hint strong { color: #c8cdd1; }
+.graph-context-menu { position: absolute; z-index: 30; width: 190px; display: grid; gap: 4px; padding: 7px; border: 1px solid #485057; background: #1b1f21; box-shadow: 0 14px 40px #0009; transform: translate(4px, 4px); }
+.graph-context-menu > strong { padding: 6px 7px; overflow: hidden; color: #cdd2d5; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.graph-context-menu button { width: 100%; padding: 7px 8px; border-color: transparent; border-radius: 2px; color: #bdc3c7; background: transparent; font-size: 10px; text-align: left; }
+.graph-context-menu button:hover:not(:disabled) { background: #2a3033; }
 
 .inspector-content { padding: 23px 20px; }
 .inspector-content h2 { margin: 7px 0 10px; font-size: 21px; font-weight: 570; overflow-wrap: anywhere; }
@@ -267,6 +284,8 @@ main.workspace-shell {
 .inspector-content dt { margin-top: 11px; color: #788188; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
 .inspector-content dd { margin: 4px 0 0; color: #c4c9cd; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .inspector-content > button { width: 100%; margin-top: 8px; }
+.inspector-field { display: grid; gap: 6px; margin-top: 13px; color: #899298; font-size: 10px; }
+.inspector-field select { width: 100%; padding: 8px; border: 1px solid #3c4449; color: #cbd0d4; background: #121517; }
 .inspector-empty { display: grid; place-items: center; height: 100%; padding: 24px; color: #747d84; font-size: 12px; text-align: center; }
 button.danger { color: #ddb0ac; border-color: #71423f; background: transparent; }
 button.danger:hover:not(:disabled) { background: #332120; }
