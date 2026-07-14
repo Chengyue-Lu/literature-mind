@@ -55,3 +55,15 @@ Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra
 - TypeScript strict 检查和 Vite 生产构建通过；41 个模块，JS 218.86 kB / gzip 68.73 kB。
 - `pnpm tauri build --no-bundle` release 构建通过，生成 `src-tauri/target/release/literature-mind.exe`。
 - 本阶段没有安装依赖或修改系统环境，Rust 与 Tauri 构建均使用本机已有离线缓存。
+
+## Phase 3 增量验证
+
+- Rust 测试总数增至 34，全部通过；严格 Clippy 零警告。
+- Zotero Client 测试新增搜索词 URL 编码、固定路径、GET only 与 API version header 验证。
+- 完整解析测试覆盖作者、标签、Collection 路径、IF/分区、PDF enclosure 路径、主附件和 HTML note 纯文本清理。
+- 导入集成测试覆盖单一全局 paper、两个项目复用、独立重要度、作者/附件/note 去重刷新、paper 图谱节点、跨项目模块整笔回滚。
+- PDF 路径测试覆盖打开前重新确认文件存在，以及文件移除后的明确失败。
+- TypeScript strict 检查、4 个前端测试和 Vite 生产构建通过；43 个模块，JS 224.36 kB / gzip 70.29 kB。
+- 真实 Zotero 只读搜索复验：命中 1 个顶层书目条目，首项读取 3 个 children，完整读取 25 个 Collection；未执行导入或写库。
+- `pnpm tauri build --no-bundle` release 构建通过，更新 `src-tauri/target/release/literature-mind.exe`。
+- 本阶段未安装任何依赖或修改系统环境。

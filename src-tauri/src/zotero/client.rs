@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use reqwest::{header, redirect::Policy, Client, StatusCode};
+use reqwest::{header, redirect::Policy, Client, StatusCode, Url};
 use serde::de::DeserializeOwned;
 
 use crate::error::AppError;
@@ -60,12 +60,54 @@ impl ZoteroClient {
             .await
     }
 
+    pub async fn all_collections(&self) -> Result<Vec<RawCollection>, AppError> {
+        let mut collections = Vec::new();
+        for start in (0..10_000).step_by(100) {
+            let page: Vec<RawCollection> = self
+                .get_json(&format!(
+                    "/users/0/collections?limit=100&start={start}&format=json"
+                ))
+                .await?;
+            let page_len = page.len();
+            collections.extend(page);
+            if page_len < 100 {
+                return Ok(collections);
+            }
+        }
+        Err(AppError::ZoteroData(
+            "Collection 数量超过安全分页上限 10000".to_string(),
+        ))
+    }
+
+    pub async fn search_top(&self, query: &str, limit: u8) -> Result<Vec<RawItem>, AppError> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Err(AppError::Validation("Zotero 搜索词不能为空".to_string()));
+        }
+        let mut url = Url::parse(&format!("{}/users/0/items/top", self.base_url))
+            .map_err(|error| AppError::ZoteroData(error.to_string()))?;
+        url.query_pairs_mut()
+            .append_pair("q", query)
+            .append_pair("qmode", "everything")
+            .append_pair("limit", &limit.clamp(1, 50).to_string())
+            .append_pair("format", "json");
+        self.get_url_json(url).await
+    }
+
+    pub async fn item(&self, item_key: &str) -> Result<RawItem, AppError> {
+        validate_item_key(item_key)?;
+        self.get_json(&format!("/users/0/items/{item_key}?format=json"))
+            .await
+    }
+
     async fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, AppError> {
-        let response = self
-            .http
-            .get(format!("{}{path}", self.base_url))
-            .send()
-            .await?;
+        let url = Url::parse(&format!("{}{path}", self.base_url))
+            .map_err(|error| AppError::ZoteroData(error.to_string()))?;
+        self.get_url_json(url).await
+    }
+
+    async fn get_url_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, AppError> {
+        let response = self.http.get(url).send().await?;
         let status = response.status();
         if status == StatusCode::FORBIDDEN || status == StatusCode::UNAUTHORIZED {
             return Err(AppError::ZoteroPermissionDisabled);
@@ -189,6 +231,30 @@ mod tests {
         assert!(normalized.starts_with("get /api/users/0/items?limit=1&format=json "));
         assert!(normalized.contains("zotero-api-version: 3"));
         assert!(!normalized.contains("post "));
+        handle.join().expect("mock server should stop");
+    }
+
+    #[tokio::test]
+    async fn search_encodes_user_text_and_remains_get_only() {
+        let (base_url, requests, handle) = spawn_mock_server(vec![MockResponse {
+            status: 200,
+            reason: "OK",
+            body: "[]",
+        }]);
+        let client = ZoteroClient::with_test_base_url(base_url).expect("client should build");
+        let items = client
+            .search_top("飞艇 & energy/year", 25)
+            .await
+            .expect("search should parse");
+        assert!(items.is_empty());
+        let request = requests
+            .recv_timeout(Duration::from_secs(2))
+            .expect("request should be captured");
+        assert!(request.starts_with("GET /api/users/0/items/top?"));
+        assert!(request.contains("q=%E9%A3%9E%E8%89%87+%26+energy%2Fyear"));
+        assert!(request.contains("qmode=everything"));
+        assert!(request.contains("limit=25"));
+        assert!(!request.contains("POST "));
         handle.join().expect("mock server should stop");
     }
 

@@ -8,6 +8,7 @@ import type {
   ResearchModule,
 } from "../../types/workspace";
 import { GraphCanvas } from "../graph/GraphCanvas";
+import { ZoteroSearchDialog } from "../library/ZoteroSearchDialog";
 import { ModuleTree } from "../modules/ModuleTree";
 import { workspaceApi } from "./workspaceApi";
 import {
@@ -47,6 +48,7 @@ export function Workspace({
   const [selection, setSelection] = useState<Selection | null>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -242,7 +244,12 @@ export function Workspace({
         <button type="button" onClick={() => setEditor({ kind: "new-project" })}>
           新建项目
         </button>
-        <button type="button" disabled title="Phase 3">
+        <button
+          type="button"
+          disabled={!currentProject || currentProject.status === "archived"}
+          title={!zoteroConnected ? "Zotero 当前显示为离线；仍可点击后查看明确错误" : undefined}
+          onClick={() => setSearchOpen(true)}
+        >
           添加 Zotero 文献
         </button>
         <button className="secondary" type="button" disabled title="Phase 7">
@@ -505,6 +512,18 @@ export function Workspace({
           error={error}
           onClose={() => setEditor(null)}
           onSubmit={submitEditor}
+        />
+      ) : null}
+
+      {searchOpen && currentProject ? (
+        <ZoteroSearchDialog
+          project={currentProject}
+          modules={modules}
+          onClose={() => setSearchOpen(false)}
+          onImported={async () => {
+            await refreshProjects(currentProject.id);
+            await refreshCurrentWorkspace();
+          }}
         />
       ) : null}
     </main>

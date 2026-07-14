@@ -1,0 +1,213 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::process::Command;
+
+use rusqlite::{Connection, TransactionBehavior};
+
+use crate::config::FieldMapping;
+use crate::data_root::DataPaths;
+use crate::db::{now_utc, prepare_write};
+use crate::error::AppError;
+use crate::models::library::{
+    ImportPaperInput, ImportedPaper, PaperAttachment, ZoteroSearchResult,
+};
+use crate::repositories::{library_repository as repository, workspace_repository};
+use crate::zotero::client::ZoteroClient;
+use crate::zotero::parser::{
+    build_collection_index, is_bibliographic_item, parse_library_paper, LibraryPaperData,
+};
+
+pub async fn fetch_search_candidates(
+    client: &ZoteroClient,
+    query: &str,
+    mapping: &FieldMapping,
+) -> Result<Vec<LibraryPaperData>, AppError> {
+    let (items, collections) =
+        tokio::try_join!(client.search_top(query, 25), client.all_collections())?;
+    let collection_index = build_collection_index(&collections);
+    let mut papers = Vec::new();
+    for item in items.iter().filter(|item| is_bibliographic_item(item)) {
+        let children = client.children(&item.key).await?;
+        papers.push(parse_library_paper(
+            item,
+            &children,
+            &collection_index,
+            mapping,
+        ));
+    }
+    Ok(papers)
+}
+
+pub async fn fetch_paper(
+    client: &ZoteroClient,
+    item_key: &str,
+    mapping: &FieldMapping,
+) -> Result<LibraryPaperData, AppError> {
+    let (item, children, collections) = tokio::try_join!(
+        client.item(item_key),
+        client.children(item_key),
+        client.all_collections(),
+    )?;
+    if !is_bibliographic_item(&item) {
+        return Err(AppError::Validation(
+            "只能导入 Zotero 顶层书目条目".to_string(),
+        ));
+    }
+    Ok(parse_library_paper(
+        &item,
+        &children,
+        &build_collection_index(&collections),
+        mapping,
+    ))
+}
+
+pub fn enrich_search_results(
+    connection: &Connection,
+    project_id: &str,
+    papers: Vec<LibraryPaperData>,
+) -> Result<Vec<ZoteroSearchResult>, AppError> {
+    workspace_repository::get_project(connection, project_id)?;
+    papers
+        .into_iter()
+        .map(|paper| {
+            let status = repository::local_paper_status(connection, &paper.item_key, project_id)?;
+            Ok(ZoteroSearchResult {
+                item_key: paper.item_key,
+                item_type: paper.item_type,
+                title: paper.title,
+                creators: paper.creators_display,
+                year: paper.year,
+                publication_title: paper.publication_title,
+                impact_factor: paper.impact_factor,
+                quartile: paper.quartile,
+                collection_paths: paper.collection_paths,
+                pdf_count: paper
+                    .attachments
+                    .iter()
+                    .filter(|attachment| {
+                        attachment
+                            .content_type
+                            .eq_ignore_ascii_case("application/pdf")
+                    })
+                    .count(),
+                local_paper_id: status.paper_id,
+                in_current_project: status.in_current_project,
+                other_project_count: status.other_project_count,
+            })
+        })
+        .collect()
+}
+
+pub fn import_paper(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    input: ImportPaperInput,
+    paper: &LibraryPaperData,
+) -> Result<ImportedPaper, AppError> {
+    validate_import(connection, &input)?;
+    prepare_write(connection, paths)?;
+    let now = now_utc();
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let (paper_id, created_global) = repository::upsert_paper(&transaction, paper, &now)?;
+    repository::replace_creators(&transaction, &paper_id, paper)?;
+    repository::replace_attachments(&transaction, &paper_id, paper, &now)?;
+    repository::replace_zotero_notes(&transaction, &paper_id, paper, &now)?;
+    let created_project_membership = repository::upsert_project_membership(
+        &transaction,
+        &input.project_id,
+        &paper_id,
+        input.importance,
+        &input.project_role,
+        &now,
+    )?;
+    repository::replace_project_modules(
+        &transaction,
+        &input.project_id,
+        &paper_id,
+        &input.module_ids,
+    )?;
+    repository::ensure_paper_graph_node(&transaction, &input.project_id, &paper_id, &now)?;
+    transaction.commit()?;
+
+    Ok(ImportedPaper {
+        paper_id,
+        item_key: paper.item_key.clone(),
+        title: paper.title.clone(),
+        created_global,
+        created_project_membership,
+        attachment_count: paper.attachments.len(),
+        note_count: paper.notes.len(),
+    })
+}
+
+pub fn list_attachments(
+    connection: &Connection,
+    paper_id: &str,
+) -> Result<Vec<PaperAttachment>, AppError> {
+    repository::list_attachments(connection, paper_id)
+}
+
+pub fn resolve_attachment_path(
+    connection: &Connection,
+    attachment_id: &str,
+) -> Result<PathBuf, AppError> {
+    let path = repository::attachment_path(connection, attachment_id)?;
+    if !path.is_file() {
+        return Err(AppError::NotFound(format!(
+            "本地附件不存在：{}",
+            path.display()
+        )));
+    }
+    path.canonicalize().map_err(|source| AppError::Io {
+        context: format!("无法确认附件路径 {}", path.display()),
+        source,
+    })
+}
+
+pub fn open_attachment(connection: &Connection, attachment_id: &str) -> Result<(), AppError> {
+    let path = resolve_attachment_path(connection, attachment_id)?;
+    Command::new("explorer.exe")
+        .arg(&path)
+        .spawn()
+        .map_err(|source| AppError::Io {
+            context: format!("无法使用 Windows 默认应用打开 {}", path.display()),
+            source,
+        })?;
+    Ok(())
+}
+
+fn validate_import(connection: &Connection, input: &ImportPaperInput) -> Result<(), AppError> {
+    workspace_repository::get_project(connection, &input.project_id)?;
+    if !(1..=5).contains(&input.importance) {
+        return Err(AppError::Validation("项目重要度必须为 1–5".to_string()));
+    }
+    const ROLES: &[&str] = &[
+        "core",
+        "supporting",
+        "review",
+        "method",
+        "data",
+        "validation",
+        "comparison",
+        "candidate",
+    ];
+    if !ROLES.contains(&input.project_role.as_str()) {
+        return Err(AppError::Validation(format!(
+            "未知项目角色 {}",
+            input.project_role
+        )));
+    }
+    let mut unique = HashSet::new();
+    for module_id in &input.module_ids {
+        if !unique.insert(module_id) {
+            return Err(AppError::Validation("目标模块不能重复".to_string()));
+        }
+        let module_project = workspace_repository::module_project_id(connection, module_id)?;
+        if module_project != input.project_id {
+            return Err(AppError::Validation(format!(
+                "模块 {module_id} 不属于当前项目"
+            )));
+        }
+    }
+    Ok(())
+}

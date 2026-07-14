@@ -13,7 +13,8 @@ mod zotero;
 
 pub use search::{run_fts5_probe_impl, FtsProbeResult};
 pub use zotero::{
-    run_probe, sanitized_fixture, validate_sanitized_fixture, MetricMatch, ProbeReport,
+    run_probe, run_search_smoke, sanitized_fixture, validate_sanitized_fixture, MetricMatch,
+    ProbeReport, SearchSmokeReport,
 };
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -40,6 +41,10 @@ pub fn run() {
             commands::app::get_app_status,
             commands::app::create_manual_backup,
             commands::app::list_backups,
+            commands::library::search_zotero,
+            commands::library::import_zotero_paper,
+            commands::library::list_paper_attachments,
+            commands::library::open_local_attachment,
             commands::workspace::list_projects,
             commands::workspace::create_project,
             commands::workspace::update_project,

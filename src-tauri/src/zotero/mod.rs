@@ -1,6 +1,6 @@
-mod client;
+pub(crate) mod client;
 mod fixture;
-mod parser;
+pub(crate) mod parser;
 
 pub use fixture::{sanitized_fixture, validate_sanitized_fixture};
 pub use parser::MetricMatch;
@@ -31,6 +31,15 @@ pub struct ProbeReport {
     pub warnings: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchSmokeReport {
+    pub matched_top_items: usize,
+    pub bibliographic_items: usize,
+    pub first_match_children: usize,
+    pub collection_count: usize,
+}
+
 pub async fn check_connection() -> Result<ConnectionReport, AppError> {
     let client = ZoteroClient::new()?;
     let samples: Vec<RawItem> = client.connection_sample().await?;
@@ -45,6 +54,38 @@ pub async fn check_connection() -> Result<ConnectionReport, AppError> {
 pub async fn run_probe() -> Result<ProbeReport, AppError> {
     let client = ZoteroClient::new()?;
     run_probe_with_client(&client).await
+}
+
+pub async fn run_search_smoke() -> Result<SearchSmokeReport, AppError> {
+    let client = ZoteroClient::new()?;
+    let seed = client.top_items(1).await?;
+    let first = seed.first().ok_or_else(|| {
+        AppError::ZoteroData("真实 Zotero 库没有可用于搜索复验的顶层条目".to_string())
+    })?;
+    let query = first
+        .data
+        .get("title")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .ok_or_else(|| AppError::ZoteroData("顶层条目没有标题，无法执行搜索复验".to_string()))?;
+    let matched = client.search_top(query, 5).await?;
+    let bibliographic_items = matched
+        .iter()
+        .filter(|item| parser::is_bibliographic_item(item))
+        .count();
+    let first_match_children = if let Some(item) = matched.first() {
+        client.children(&item.key).await?.len()
+    } else {
+        0
+    };
+    let collection_count = client.all_collections().await?.len();
+    Ok(SearchSmokeReport {
+        matched_top_items: matched.len(),
+        bibliographic_items,
+        first_match_children,
+        collection_count,
+    })
 }
 
 async fn run_probe_with_client(client: &ZoteroClient) -> Result<ProbeReport, AppError> {
