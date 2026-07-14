@@ -1,0 +1,292 @@
+use std::collections::HashSet;
+
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use uuid::Uuid;
+
+use crate::data_root::DataPaths;
+use crate::db::{now_utc, prepare_write};
+use crate::error::AppError;
+use crate::models::knowledge::{KnowledgeEntry, KnowledgeEntryInput, Note, NoteInput, PaperInfo};
+use crate::repositories::knowledge_repository as repository;
+
+pub fn get_paper_info(connection: &Connection, paper_id: String) -> Result<PaperInfo, AppError> {
+    repository::get_paper_info(connection, &paper_id)
+}
+
+pub fn list_knowledge_entries(
+    connection: &Connection,
+    paper_id: String,
+) -> Result<Vec<KnowledgeEntry>, AppError> {
+    repository::get_paper_info(connection, &paper_id)?;
+    repository::list_knowledge_entries(connection, &paper_id)
+}
+
+pub fn create_knowledge_entry(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    input: KnowledgeEntryInput,
+) -> Result<KnowledgeEntry, AppError> {
+    validate_entry(&input.entry_type, &input.title, &input.content_md)?;
+    repository::get_paper_info(connection, &input.paper_id)?;
+    prepare_write(connection, paths)?;
+    let id = Uuid::new_v4().to_string();
+    let now = now_utc();
+    let sort_order = repository::next_knowledge_sort_order(connection, &input.paper_id)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::insert_knowledge_entry(
+        &transaction,
+        repository::NewKnowledgeEntry {
+            id: &id,
+            paper_id: &input.paper_id,
+            entry_type: &input.entry_type,
+            title: input.title.trim(),
+            content_md: input.content_md.trim(),
+            sort_order,
+            now: &now,
+        },
+    )?;
+    transaction.commit()?;
+    find_entry(connection, &input.paper_id, &id)
+}
+
+pub fn update_knowledge_entry(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    id: String,
+    entry_type: String,
+    title: String,
+    content_md: String,
+) -> Result<KnowledgeEntry, AppError> {
+    validate_entry(&entry_type, &title, &content_md)?;
+    let paper_id = entry_paper_id(connection, &id)?;
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::update_knowledge_entry(
+        &transaction,
+        &id,
+        &entry_type,
+        title.trim(),
+        content_md.trim(),
+        &now_utc(),
+    )?;
+    transaction.commit()?;
+    find_entry(connection, &paper_id, &id)
+}
+
+pub fn delete_knowledge_entry(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    id: String,
+) -> Result<(), AppError> {
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::delete_knowledge_entry(&transaction, &id)?;
+    transaction.commit()?;
+    Ok(())
+}
+
+pub fn reorder_knowledge_entries(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    paper_id: String,
+    ordered_ids: Vec<String>,
+) -> Result<Vec<KnowledgeEntry>, AppError> {
+    let existing = repository::list_knowledge_entries(connection, &paper_id)?;
+    let expected = existing
+        .iter()
+        .map(|entry| entry.id.as_str())
+        .collect::<HashSet<_>>();
+    let actual = ordered_ids
+        .iter()
+        .map(String::as_str)
+        .collect::<HashSet<_>>();
+    if expected != actual || ordered_ids.len() != actual.len() {
+        return Err(AppError::Validation(
+            "排序列表必须且只能包含该文献的全部关键条目".to_string(),
+        ));
+    }
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::reorder_knowledge_entries(&transaction, &paper_id, &ordered_ids, &now_utc())?;
+    transaction.commit()?;
+    repository::list_knowledge_entries(connection, &paper_id)
+}
+
+pub fn promote_knowledge_entry(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    id: String,
+    promoted: bool,
+) -> Result<KnowledgeEntry, AppError> {
+    let paper_id = entry_paper_id(connection, &id)?;
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::promote_knowledge_entry(&transaction, &id, promoted, &now_utc())?;
+    transaction.commit()?;
+    find_entry(connection, &paper_id, &id)
+}
+
+pub fn list_notes(connection: &Connection, paper_id: String) -> Result<Vec<Note>, AppError> {
+    repository::get_paper_info(connection, &paper_id)?;
+    repository::list_notes(connection, &paper_id)
+}
+
+pub fn create_note(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    input: NoteInput,
+) -> Result<Note, AppError> {
+    validate_note(&input.title, &input.content_md)?;
+    repository::get_paper_info(connection, &input.paper_id)?;
+    validate_note_parent(
+        connection,
+        &input.paper_id,
+        input.parent_note_id.as_deref(),
+        None,
+    )?;
+    prepare_write(connection, paths)?;
+    let id = Uuid::new_v4().to_string();
+    let now = now_utc();
+    let sort_order = repository::next_note_sort_order(
+        connection,
+        &input.paper_id,
+        input.parent_note_id.as_deref(),
+    )?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::insert_note(
+        &transaction,
+        repository::NewNote {
+            id: &id,
+            paper_id: &input.paper_id,
+            parent_note_id: input.parent_note_id.as_deref(),
+            title: input.title.trim(),
+            content_md: &input.content_md,
+            sort_order,
+            now: &now,
+        },
+    )?;
+    transaction.commit()?;
+    find_note(connection, &input.paper_id, &id)
+}
+
+pub fn update_note(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    id: String,
+    parent_note_id: Option<String>,
+    title: String,
+    content_md: String,
+) -> Result<Note, AppError> {
+    validate_note(&title, &content_md)?;
+    let paper_id = repository::note_paper_id(connection, &id)?;
+    validate_note_parent(connection, &paper_id, parent_note_id.as_deref(), Some(&id))?;
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::update_note(
+        &transaction,
+        &id,
+        parent_note_id.as_deref(),
+        title.trim(),
+        &content_md,
+        &now_utc(),
+    )?;
+    transaction.commit()?;
+    find_note(connection, &paper_id, &id)
+}
+
+pub fn delete_note(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    id: String,
+) -> Result<(), AppError> {
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::delete_note_tree(&transaction, &id)?;
+    transaction.commit()?;
+    Ok(())
+}
+
+fn validate_entry(entry_type: &str, title: &str, content: &str) -> Result<(), AppError> {
+    const TYPES: &[&str] = &[
+        "conclusion",
+        "reference_idea",
+        "method",
+        "data",
+        "limitation",
+        "question",
+    ];
+    if !TYPES.contains(&entry_type) {
+        return Err(AppError::Validation("未知关键条目类型".to_string()));
+    }
+    if title.trim().chars().count() > 120 {
+        return Err(AppError::Validation("短标题不能超过 120 字符".to_string()));
+    }
+    if content.trim().is_empty() || content.chars().count() > 100_000 {
+        return Err(AppError::Validation(
+            "关键条目 Markdown 必须为 1–100000 字符".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_note(title: &str, content: &str) -> Result<(), AppError> {
+    if title.trim().is_empty() || title.trim().chars().count() > 120 {
+        return Err(AppError::Validation(
+            "笔记标题必须为 1–120 字符".to_string(),
+        ));
+    }
+    if content.chars().count() > 500_000 {
+        return Err(AppError::Validation(
+            "笔记 Markdown 不能超过 500000 字符".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_note_parent(
+    connection: &Connection,
+    paper_id: &str,
+    parent_id: Option<&str>,
+    note_id: Option<&str>,
+) -> Result<(), AppError> {
+    if let Some(parent_id) = parent_id {
+        if repository::note_paper_id(connection, parent_id)? != paper_id {
+            return Err(AppError::Validation("父笔记不属于同一文献".to_string()));
+        }
+        if let Some(note_id) = note_id {
+            if repository::parent_would_cycle(connection, note_id, parent_id)? {
+                return Err(AppError::Validation("笔记层级不能形成循环".to_string()));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn entry_paper_id(connection: &Connection, id: &str) -> Result<String, AppError> {
+    connection
+        .query_row(
+            "SELECT paper_id FROM knowledge_entries WHERE id = ?1",
+            rusqlite::params![id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("关键条目 {id}")))
+}
+
+fn find_entry(
+    connection: &Connection,
+    paper_id: &str,
+    id: &str,
+) -> Result<KnowledgeEntry, AppError> {
+    repository::list_knowledge_entries(connection, paper_id)?
+        .into_iter()
+        .find(|entry| entry.id == id)
+        .ok_or_else(|| AppError::NotFound(format!("关键条目 {id}")))
+}
+
+fn find_note(connection: &Connection, paper_id: &str, id: &str) -> Result<Note, AppError> {
+    repository::list_notes(connection, paper_id)?
+        .into_iter()
+        .find(|note| note.id == id)
+        .ok_or_else(|| AppError::NotFound(format!("笔记 {id}")))
+}

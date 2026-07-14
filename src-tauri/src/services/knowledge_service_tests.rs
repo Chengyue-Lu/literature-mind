@@ -1,0 +1,213 @@
+use std::fs;
+
+use rusqlite::params;
+use uuid::Uuid;
+
+use crate::data_root::DataPaths;
+use crate::db::{initialize_database, DatabaseRuntime};
+use crate::models::knowledge::{KnowledgeEntryInput, NoteInput};
+
+use super::knowledge_service::{
+    create_knowledge_entry, create_note, delete_note, get_paper_info, list_knowledge_entries,
+    list_notes, promote_knowledge_entry, reorder_knowledge_entries, update_note,
+};
+use super::workspace_service::{create_project, get_project_graph};
+
+fn runtime(
+    name: &str,
+) -> (
+    std::path::PathBuf,
+    DataPaths,
+    DatabaseRuntime,
+    String,
+    String,
+) {
+    let selected = std::env::temp_dir().join(format!(
+        "literature-mind-knowledge-{name}-{}",
+        Uuid::new_v4()
+    ));
+    let paths = DataPaths::from_selected_root(&selected).expect("root should validate");
+    paths.ensure_layout().expect("layout should create");
+    let mut database = initialize_database(&paths).expect("database should initialize");
+    let project = create_project(
+        &mut database.connection,
+        &paths,
+        "知识项目".to_string(),
+        String::new(),
+    )
+    .expect("project should create");
+    let paper_id = Uuid::new_v4().to_string();
+    let now = "2026-07-15T00:00:00Z";
+    database
+        .connection
+        .execute(
+            "INSERT INTO papers(id, zotero_item_key, item_type, title, imported_at, refreshed_at)
+         VALUES (?1, 'KNOW0001', 'journalArticle', '知识文献', ?2, ?2)",
+            params![paper_id, now],
+        )
+        .expect("paper should insert");
+    database.connection.execute(
+        "INSERT INTO project_papers(project_id, paper_id, importance, project_role, added_at, updated_at)
+         VALUES (?1, ?2, 3, 'supporting', ?3, ?3)",
+        params![project.id, paper_id, now],
+    ).expect("membership should insert");
+    database
+        .connection
+        .execute(
+            "INSERT INTO graph_nodes(project_id, node_type, node_ref_id, x, y, updated_at)
+         VALUES (?1, 'paper', ?2, 40, 60, ?3)",
+            params![project.id, paper_id, now],
+        )
+        .expect("paper node should insert");
+    (selected, paths, database, project.id, paper_id)
+}
+
+#[test]
+fn knowledge_entries_reorder_promote_persist_and_unpromote() {
+    let (selected, paths, mut database, project_id, paper_id) = runtime("entries");
+    let first = create_knowledge_entry(
+        &mut database.connection,
+        &paths,
+        KnowledgeEntryInput {
+            paper_id: paper_id.clone(),
+            entry_type: "conclusion".to_string(),
+            title: "主结论".to_string(),
+            content_md: "能量平衡为 **正**。".to_string(),
+        },
+    )
+    .expect("entry should create");
+    let second = create_knowledge_entry(
+        &mut database.connection,
+        &paths,
+        KnowledgeEntryInput {
+            paper_id: paper_id.clone(),
+            entry_type: "method".to_string(),
+            title: "方法".to_string(),
+            content_md: "使用 $E=mc^2$。".to_string(),
+        },
+    )
+    .expect("second entry should create");
+    let reordered = reorder_knowledge_entries(
+        &mut database.connection,
+        &paths,
+        paper_id.clone(),
+        vec![second.id.clone(), first.id.clone()],
+    )
+    .expect("entries should reorder");
+    assert_eq!(reordered[0].id, second.id);
+    let promoted =
+        promote_knowledge_entry(&mut database.connection, &paths, first.id.clone(), true)
+            .expect("entry should promote");
+    assert!(promoted.is_promoted);
+    let graph =
+        get_project_graph(&database.connection, project_id.clone()).expect("graph should load");
+    assert!(graph
+        .nodes
+        .iter()
+        .any(|node| node.node_type == "knowledge" && node.ref_id == first.id));
+    drop(database);
+
+    let mut reopened = initialize_database(&paths).expect("database should reopen");
+    assert_eq!(
+        list_knowledge_entries(&reopened.connection, paper_id.clone())
+            .expect("entries should persist")
+            .len(),
+        2
+    );
+    promote_knowledge_entry(&mut reopened.connection, &paths, first.id.clone(), false)
+        .expect("entry should unpromote");
+    assert!(get_project_graph(&reopened.connection, project_id)
+        .expect("graph should reload")
+        .nodes
+        .iter()
+        .all(|node| node.ref_id != first.id));
+    drop(reopened);
+    fs::remove_dir_all(selected).expect("test root should clean");
+}
+
+#[test]
+fn multilevel_notes_autosave_payload_cycles_and_confirmed_tree_delete() {
+    let (selected, paths, mut database, _project_id, paper_id) = runtime("notes");
+    let root = create_note(
+        &mut database.connection,
+        &paths,
+        NoteInput {
+            paper_id: paper_id.clone(),
+            parent_note_id: None,
+            title: "根笔记".to_string(),
+            content_md: "初始内容".to_string(),
+        },
+    )
+    .expect("root note should create");
+    let child = create_note(
+        &mut database.connection,
+        &paths,
+        NoteInput {
+            paper_id: paper_id.clone(),
+            parent_note_id: Some(root.id.clone()),
+            title: "子笔记".to_string(),
+            content_md: String::new(),
+        },
+    )
+    .expect("child note should create");
+    let grandchild = create_note(
+        &mut database.connection,
+        &paths,
+        NoteInput {
+            paper_id: paper_id.clone(),
+            parent_note_id: Some(child.id.clone()),
+            title: "三级笔记".to_string(),
+            content_md: String::new(),
+        },
+    )
+    .expect("grandchild should create");
+    let saved = update_note(
+        &mut database.connection,
+        &paths,
+        child.id.clone(),
+        Some(root.id.clone()),
+        "子笔记".to_string(),
+        "600ms 自动保存后的 Markdown".to_string(),
+    )
+    .expect("autosave payload should persist");
+    assert!(saved.content_md.contains("自动保存"));
+    assert!(update_note(
+        &mut database.connection,
+        &paths,
+        root.id.clone(),
+        Some(grandchild.id),
+        "根笔记".to_string(),
+        String::new(),
+    )
+    .is_err());
+    drop(database);
+    let mut reopened = initialize_database(&paths).expect("database should reopen");
+    assert_eq!(
+        list_notes(&reopened.connection, paper_id.clone())
+            .expect("notes should persist")
+            .len(),
+        3
+    );
+    delete_note(&mut reopened.connection, &paths, root.id)
+        .expect("confirmed root delete should cascade");
+    assert!(list_notes(&reopened.connection, paper_id)
+        .expect("notes should reload")
+        .is_empty());
+    drop(reopened);
+    fs::remove_dir_all(selected).expect("test root should clean");
+}
+
+#[test]
+fn zotero_notes_are_exposed_read_only_in_paper_info() {
+    let (selected, _paths, database, _project_id, paper_id) = runtime("zotero-note");
+    database.connection.execute(
+        "INSERT INTO zotero_notes(id, paper_id, zotero_note_key, html_raw, plain_text, refreshed_at)
+         VALUES (?1, ?2, 'NOTE0001', '<p>只读</p>', '只读', '2026-07-15T00:00:00Z')",
+        params![Uuid::new_v4().to_string(), paper_id],
+    ).expect("Zotero note should insert");
+    let info = get_paper_info(&database.connection, paper_id).expect("paper info should load");
+    assert_eq!(info.zotero_notes.len(), 1);
+    assert_eq!(info.zotero_notes[0].plain_text, "只读");
+    drop(database);
+    fs::remove_dir_all(selected).expect("test root should clean");
+}

@@ -1,0 +1,23 @@
+import { invoke } from "@tauri-apps/api/core";
+
+import type { KnowledgeEntry, KnowledgeEntryType, Note, PaperInfo } from "../../types/knowledge";
+
+export const knowledgeApi = {
+  getPaperInfo: (paperId: string) => invoke<PaperInfo>("get_paper_info", { paperId }),
+  listEntries: (paperId: string) => invoke<KnowledgeEntry[]>("list_knowledge_entries", { paperId }),
+  createEntry: (paperId: string, entryType: KnowledgeEntryType, title: string, contentMd: string) =>
+    invoke<KnowledgeEntry>("create_knowledge_entry", { input: { paperId, entryType, title, contentMd } }),
+  updateEntry: (id: string, entryType: KnowledgeEntryType, title: string, contentMd: string) =>
+    invoke<KnowledgeEntry>("update_knowledge_entry", { id, entryType, title, contentMd }),
+  deleteEntry: (id: string) => invoke<void>("delete_knowledge_entry", { id }),
+  reorderEntries: (paperId: string, orderedIds: string[]) =>
+    invoke<KnowledgeEntry[]>("reorder_knowledge_entries", { paperId, orderedIds }),
+  promoteEntry: (id: string, promoted: boolean) =>
+    invoke<KnowledgeEntry>("promote_knowledge_entry", { id, promoted }),
+  listNotes: (paperId: string) => invoke<Note[]>("list_notes", { paperId }),
+  createNote: (paperId: string, parentNoteId: string | null, title: string, contentMd: string) =>
+    invoke<Note>("create_note", { input: { paperId, parentNoteId, title, contentMd } }),
+  updateNote: (id: string, parentNoteId: string | null, title: string, contentMd: string) =>
+    invoke<Note>("update_note", { id, parentNoteId, title, contentMd }),
+  deleteNote: (id: string) => invoke<void>("delete_note", { id }),
+};

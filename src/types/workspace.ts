@@ -23,7 +23,7 @@ export interface ResearchModule {
 }
 
 export interface GraphNode {
-  nodeType: "project" | "module" | "paper";
+  nodeType: "project" | "module" | "paper" | "knowledge";
   refId: string;
   label: string;
   parentRefId: string | null;
@@ -64,7 +64,7 @@ export interface ProjectGraph {
 }
 
 export interface NodePositionInput {
-  nodeType: "project" | "module" | "paper";
+  nodeType: "project" | "module" | "paper" | "knowledge";
   refId: string;
   x: number;
   y: number;

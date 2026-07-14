@@ -228,9 +228,12 @@ pub fn save_node_positions(
         ));
     }
     for position in &positions {
-        if !matches!(position.node_type.as_str(), "project" | "module" | "paper") {
+        if !matches!(
+            position.node_type.as_str(),
+            "project" | "module" | "paper" | "knowledge"
+        ) {
             return Err(AppError::Validation(
-                "只允许保存项目、模块和文献节点位置。".to_string(),
+                "只允许保存项目、模块、文献和关键条目节点位置。".to_string(),
             ));
         }
         if !position.x.is_finite()
@@ -335,7 +338,7 @@ pub fn set_node_hidden(
     ref_id: String,
     hidden: bool,
 ) -> Result<ProjectGraph, AppError> {
-    if !matches!(node_type.as_str(), "module" | "paper") {
+    if !matches!(node_type.as_str(), "module" | "paper" | "knowledge") {
         return Err(AppError::Validation("项目根节点不能隐藏".to_string()));
     }
     prepare_write(connection, paths)?;

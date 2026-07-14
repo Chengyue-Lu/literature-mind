@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import type { AppStatus } from "../../types/app";
 import type { ImportedPaper } from "../../types/library";
@@ -29,8 +29,12 @@ interface WorkspaceProps {
   onManualBackup: () => Promise<void>;
 }
 
+const PaperDetailDialog = lazy(() =>
+  import("../knowledge/PaperDetailDialog").then((module) => ({ default: module.PaperDetailDialog })),
+);
+
 interface Selection {
-  type: "project" | "module" | "paper";
+  type: "project" | "module" | "paper" | "knowledge";
   id: string;
 }
 
@@ -51,6 +55,7 @@ export function Workspace({
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [detailPaperId, setDetailPaperId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -69,6 +74,13 @@ export function Workspace({
     () =>
       selection?.type === "paper"
         ? graph?.nodes.find((node) => node.nodeType === "paper" && node.refId === selection.id) ?? null
+        : null,
+    [graph, selection],
+  );
+  const selectedKnowledge = useMemo(
+    () =>
+      selection?.type === "knowledge"
+        ? graph?.nodes.find((node) => node.nodeType === "knowledge" && node.refId === selection.id) ?? null
         : null,
     [graph, selection],
   );
@@ -402,6 +414,7 @@ export function Workspace({
                 await refreshProjects(graph.projectId);
                 await refreshCurrentWorkspace();
               }}
+              onOpenDetails={setDetailPaperId}
               onOpenPdf={async (paperId) => {
                 try {
                   const attachments = await libraryApi.listAttachments(paperId);
@@ -447,6 +460,19 @@ export function Workspace({
               {backupMessage ? <div className="notice is-success">{backupMessage}</div> : null}
               <button className="secondary full-width" type="button" onClick={onOpenProbe}>
                 打开只读 Zotero 技术探针
+              </button>
+            </div>
+          ) : selectedKnowledge ? (
+            <div className="inspector-content">
+              <span className="eyebrow">Promoted knowledge</span>
+              <h2>{selectedKnowledge.label}</h2>
+              <p>该节点来自文献关键条目。编辑或撤销提升请打开所属文献详情。</p>
+              <button
+                type="button"
+                disabled={!selectedKnowledge.parentRefId}
+                onClick={() => selectedKnowledge.parentRefId && setDetailPaperId(selectedKnowledge.parentRefId)}
+              >
+                打开所属文献详情
               </button>
             </div>
           ) : selectedPaper ? (
@@ -500,6 +526,9 @@ export function Workspace({
                   </label>
                 )) : <span className="muted">当前项目没有模块</span>}
               </fieldset>
+              <button type="button" onClick={() => setDetailPaperId(selectedPaper.refId)}>
+                打开文献详情
+              </button>
             </div>
           ) : selectedModule ? (
             <div className="inspector-content">
@@ -618,6 +647,16 @@ export function Workspace({
             setSelection({ type: "paper", id: paper.paperId });
           }}
         />
+      ) : null}
+
+      {detailPaperId ? (
+        <Suspense fallback={<div className="modal-backdrop"><div className="detail-empty">正在打开文献详情…</div></div>}>
+          <PaperDetailDialog
+            paperId={detailPaperId}
+            onClose={() => setDetailPaperId(null)}
+            onGraphChanged={refreshCurrentWorkspace}
+          />
+        </Suspense>
       ) : null}
     </main>
   );

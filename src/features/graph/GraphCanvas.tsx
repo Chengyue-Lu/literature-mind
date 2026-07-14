@@ -19,6 +19,7 @@ interface GraphCanvasProps {
   onSaveView: (view: GraphView) => Promise<ProjectGraph>;
   onAutoArrange: () => Promise<ProjectGraph>;
   onRemovePaper: (paperId: string) => Promise<void>;
+  onOpenDetails: (paperId: string) => void;
   onOpenPdf: (paperId: string) => Promise<void>;
   onSetHidden: (node: GraphNode, hidden: boolean) => Promise<void>;
 }
@@ -82,6 +83,20 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
       "border-width": "data(borderWidth)",
       "font-size": 9,
       "text-max-width": "112px",
+    },
+  },
+  {
+    selector: 'node[nodeType = "knowledge"]',
+    style: {
+      shape: "round-tag",
+      width: 118,
+      height: 34,
+      "background-color": "#594f39",
+      "background-opacity": 0.72,
+      "border-color": "#b7a46c",
+      "border-width": 1,
+      "font-size": 8,
+      "text-max-width": "104px",
     },
   },
   {
@@ -166,7 +181,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
       const now = performance.now();
       const previousTap = lastTapRef.current;
       if (node.nodeType === "paper" && previousTap && previousTap.id === id && now - previousTap.at < 320) {
-        void callbacksRef.current.onOpenPdf(id);
+        callbacksRef.current.onOpenDetails(id);
       }
       lastTapRef.current = { id, at: now };
       setContextMenu(null);
@@ -345,7 +360,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           <strong>{contextMenu.node.label}</strong>
           {contextMenu.node.nodeType === "paper" ? (
             <>
-              <button type="button" onClick={() => setContextMenu(null)}>打开详情</button>
+              <button type="button" onClick={() => { props.onOpenDetails(contextMenu.node.refId); setContextMenu(null); }}>打开详情</button>
               <button type="button" disabled={!contextMenu.node.hasPdf} onClick={() => void props.onOpenPdf(contextMenu.node.refId)}>打开 PDF</button>
               <button type="button" onClick={() => setContextMenu(null)}>调整重要度（右侧）</button>
               <button type="button" onClick={() => setContextMenu(null)}>移动到模块（右侧）</button>

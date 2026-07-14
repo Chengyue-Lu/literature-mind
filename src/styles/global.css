@@ -375,3 +375,83 @@ button.danger:hover:not(:disabled) { background: #332120; }
   .workspace-topbar button { padding-inline: 8px; }
   .search-dialog-body { grid-template-columns: minmax(0, 1fr) 245px; }
 }
+
+/* Phase 5 paper details and knowledge workspace */
+.paper-detail-modal { place-items: center; }
+.paper-detail-dialog {
+  width: min(1180px, 100%);
+  height: min(820px, calc(100vh - 38px));
+  min-height: 600px;
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  border: 1px solid #41494e;
+  background: #15191b;
+  box-shadow: 0 24px 80px #000a;
+}
+.paper-detail-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 21px 23px 15px; }
+.paper-detail-header h2 { max-width: 850px; margin: 6px 0 5px; font-size: 23px; font-weight: 570; line-height: 1.35; }
+.paper-detail-header p { margin: 0; color: var(--muted); font-size: 12px; }
+.detail-tabs { display: flex; gap: 2px; padding: 0 23px; border-bottom: 1px solid #30363a; }
+.detail-tabs button { padding: 9px 14px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: #949da4; background: transparent; font-size: 11px; }
+.detail-tabs button:hover:not(:disabled) { color: #d1d6d9; background: #202426; }
+.detail-tabs button.is-active { border-bottom-color: #91b69b; color: #cfe0d3; background: #1b211d; }
+.paper-detail-dialog > .notice { margin: 10px 23px 0; }
+.paper-detail-body { min-height: 0; overflow: auto; padding: 21px 23px 23px; }
+.detail-empty { height: 100%; min-height: 180px; display: grid; place-items: center; color: #7d878e; font-size: 12px; text-align: center; }
+
+.info-panel dl { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 1px; margin: 0 0 22px; background: #2e3438; border: 1px solid #2e3438; }
+.info-panel dt, .info-panel dd { margin: 0; padding: 10px 12px; background: #181c1e; overflow-wrap: anywhere; }
+.info-panel dt { color: #818b92; font-size: 10px; letter-spacing: .05em; }
+.info-panel dd { color: #c4cacf; font-size: 12px; line-height: 1.55; }
+.info-panel dd button { margin-left: 7px; padding: 3px 7px; font-size: 9px; }
+.info-panel h3 { margin: 0 0 9px; font-size: 14px; font-weight: 570; }
+.attachment-row { display: block; width: 100%; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+
+.knowledge-panel { height: 100%; min-height: 430px; display: grid; grid-template-columns: minmax(310px, .9fr) minmax(360px, 1.1fr); gap: 16px; }
+.knowledge-list { min-height: 0; overflow: auto; border: 1px solid #30363a; background: #111416; }
+.knowledge-shortcuts { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px; border-bottom: 1px solid #30363a; }
+.knowledge-shortcuts button { padding: 5px 8px; color: #bec8c0; border-color: #3c4b41; background: #1d2520; font-size: 9px; }
+.knowledge-list article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 9px; border-bottom: 1px solid #2a3034; }
+.knowledge-list article > button { min-width: 0; display: grid; gap: 5px; padding: 7px; border: 0; color: #cbd0d4; background: transparent; text-align: left; }
+.knowledge-list article > button:hover { background: #202527; }
+.knowledge-list article span { color: #879a8c; font-size: 9px; }
+.knowledge-list article strong { overflow: hidden; font-size: 11px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.knowledge-list article > div { display: flex; align-items: center; gap: 4px; }
+.knowledge-list article > div button { padding: 5px 7px; font-size: 9px; }
+.knowledge-editor { min-height: 0; display: grid; grid-template-rows: auto auto minmax(120px, .8fr) auto minmax(120px, 1fr); gap: 8px; }
+.knowledge-editor select, .knowledge-editor input, .knowledge-editor textarea,
+.note-editor input, .note-editor textarea { width: 100%; padding: 9px 10px; border: 1px solid #3b4247; outline: none; color: #d2d7da; background: #101315; font: inherit; }
+.knowledge-editor textarea, .note-editor textarea { resize: none; line-height: 1.55; }
+.knowledge-editor select:focus, .knowledge-editor input:focus, .knowledge-editor textarea:focus,
+.note-editor input:focus, .note-editor textarea:focus { border-color: #789a82; box-shadow: 0 0 0 2px #42604b55; }
+.markdown-preview { min-height: 0; overflow: auto; padding: 12px 14px; border: 1px solid #30363a; color: #c7cdd1; background: #121618; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.markdown-preview > :first-child { margin-top: 0; }
+.markdown-preview > :last-child { margin-bottom: 0; }
+.markdown-preview pre { overflow: auto; padding: 10px; background: #0c0f10; }
+.markdown-preview code { color: #b6cdbd; }
+.markdown-preview blockquote { margin-left: 0; padding-left: 12px; border-left: 3px solid #55685b; color: #9da6ac; }
+.markdown-preview .katex-display { overflow-x: auto; overflow-y: hidden; }
+
+.notes-panel { height: 100%; min-height: 430px; display: grid; grid-template-columns: 245px minmax(0, 1fr); border: 1px solid #30363a; }
+.notes-tree { min-height: 0; overflow: auto; padding: 10px; border-right: 1px solid #30363a; background: #111416; }
+.notes-tree > div:first-child { display: flex; gap: 5px; margin-bottom: 8px; }
+.notes-tree > div:first-child button { flex: 1; padding: 6px; font-size: 9px; }
+.notes-tree > div > button { width: 100%; padding: 7px 9px; border: 0; border-radius: 2px; color: #b9c0c4; background: transparent; font-size: 10px; font-weight: 500; text-align: left; }
+.notes-tree > div > button:hover:not(:disabled) { background: #202527; }
+.notes-tree > div > button.is-active { color: #d0dfd4; background: #202a24; }
+.notes-tree h4 { margin: 18px 0 8px; padding-top: 13px; border-top: 1px solid #2c3236; color: #91a097; font-size: 10px; font-weight: 600; }
+.notes-tree details { padding: 6px; border: 1px solid #2d3437; }
+.notes-tree details p { color: #9da5aa; line-height: 1.55; }
+.note-editor { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; padding: 13px; }
+.note-editor-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #86a08f; font-size: 10px; }
+.note-editor-heading button { padding: 5px 8px; font-size: 9px; }
+.note-editor-columns { min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+@media (max-width: 860px) {
+  .paper-detail-modal { padding: 10px; }
+  .paper-detail-dialog { height: calc(100vh - 20px); min-height: 0; }
+  .knowledge-panel, .notes-panel { grid-template-columns: 1fr; height: auto; }
+  .knowledge-editor { min-height: 520px; }
+  .notes-tree { max-height: 250px; border-right: 0; border-bottom: 1px solid #30363a; }
+  .note-editor { min-height: 480px; }
+}

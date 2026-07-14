@@ -1,0 +1,278 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import type { KnowledgeEntry, KnowledgeEntryType, Note, PaperInfo } from "../../types/knowledge";
+import { libraryApi } from "../library/libraryApi";
+import { toErrorMessage } from "../zotero/probeApi";
+import { knowledgeApi } from "./knowledgeApi";
+import { MarkdownPreview } from "./MarkdownPreview";
+
+type DetailTab = "info" | "knowledge" | "notes" | "relations" | "projects";
+type Flush = () => Promise<void>;
+
+const ENTRY_LABELS: Record<KnowledgeEntryType, string> = {
+  conclusion: "结论",
+  reference_idea: "参考思想",
+  method: "方法",
+  data: "数据/参数",
+  limitation: "局限",
+  question: "问题",
+};
+
+interface PaperDetailDialogProps {
+  paperId: string;
+  onClose: () => void;
+  onGraphChanged: () => Promise<void>;
+}
+
+export function PaperDetailDialog({ paperId, onClose, onGraphChanged }: PaperDetailDialogProps) {
+  const [info, setInfo] = useState<PaperInfo | null>(null);
+  const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [tab, setTab] = useState<DetailTab>("info");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const flushRef = useRef<Flush>(async () => {});
+
+  const reloadEntries = useCallback(async () => setEntries(await knowledgeApi.listEntries(paperId)), [paperId]);
+  const reloadNotes = useCallback(async () => setNotes(await knowledgeApi.listNotes(paperId)), [paperId]);
+
+  useEffect(() => {
+    setLoading(true);
+    Promise.all([knowledgeApi.getPaperInfo(paperId), knowledgeApi.listEntries(paperId), knowledgeApi.listNotes(paperId)])
+      .then(([loadedInfo, loadedEntries, loadedNotes]) => {
+        setInfo(loadedInfo);
+        setEntries(loadedEntries);
+        setNotes(loadedNotes);
+      })
+      .catch((reason: unknown) => setError(toErrorMessage(reason)))
+      .finally(() => setLoading(false));
+  }, [paperId]);
+
+  const closeSafely = async () => {
+    try {
+      await flushRef.current();
+      onClose();
+    } catch (reason) {
+      setError(toErrorMessage(reason));
+    }
+  };
+
+  const switchTab = async (next: DetailTab) => {
+    if (tab === "notes") await flushRef.current();
+    setTab(next);
+  };
+
+  return (
+    <div className="modal-backdrop paper-detail-modal" role="dialog" aria-modal="true">
+      <section className="paper-detail-dialog">
+        <header className="paper-detail-header">
+          <div>
+            <span className="eyebrow">Local paper detail</span>
+            <h2>{info?.title ?? "文献详情"}</h2>
+            <p>{[info?.creatorsDisplay, info?.year, info?.publicationTitle].filter(Boolean).join(" · ")}</p>
+          </div>
+          <button className="secondary" type="button" onClick={() => void closeSafely()}>关闭</button>
+        </header>
+        <nav className="detail-tabs" aria-label="文献详情标签页">
+          {(["info", "knowledge", "notes", "relations", "projects"] as DetailTab[]).map((item) => (
+            <button className={tab === item ? "is-active" : ""} type="button" key={item} onClick={() => void switchTab(item)}>
+              {{ info: "信息", knowledge: "关键条目", notes: "笔记", relations: "关系", projects: "项目" }[item]}
+            </button>
+          ))}
+        </nav>
+        {error ? <div className="notice is-error">{error}</div> : null}
+        <div className="paper-detail-body">
+          {loading ? <div className="detail-empty">正在读取本地数据库…</div> : null}
+          {!loading && info && tab === "info" ? <InfoPanel info={info} onError={setError} /> : null}
+          {!loading && tab === "knowledge" ? (
+            <KnowledgePanel
+              paperId={paperId}
+              entries={entries}
+              reload={reloadEntries}
+              onGraphChanged={onGraphChanged}
+              onError={setError}
+            />
+          ) : null}
+          {!loading && info && tab === "notes" ? (
+            <NotesPanel
+              paperId={paperId}
+              notes={notes}
+              zoteroNotes={info.zoteroNotes}
+              reload={reloadNotes}
+              registerFlush={(flush) => { flushRef.current = flush; }}
+              onError={setError}
+            />
+          ) : null}
+          {!loading && tab === "relations" ? <div className="detail-empty">关系系统将在 Phase 6 接入。</div> : null}
+          {!loading && tab === "projects" ? <div className="detail-empty">项目属性当前可在图谱右侧检查器编辑。</div> : null}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function InfoPanel({ info, onError }: { info: PaperInfo; onError: (error: string) => void }) {
+  const parseList = (raw: string) => {
+    try { return JSON.parse(raw) as string[]; } catch { return []; }
+  };
+  return (
+    <div className="info-panel">
+      <dl>
+        <dt>标题</dt><dd>{info.title}</dd>
+        <dt>作者</dt><dd>{info.creatorsDisplay || "—"}</dd>
+        <dt>年份 / 期刊</dt><dd>{[info.year, info.publicationTitle].filter(Boolean).join(" · ") || "—"}</dd>
+        <dt>IF / 分区</dt><dd>{[info.impactFactorValue, info.impactFactorYear, info.journalQuartile].filter(Boolean).join(" · ") || "—"}</dd>
+        <dt>DOI</dt><dd>{info.doi || "—"} {info.doi ? <button type="button" onClick={() => void navigator.clipboard.writeText(info.doi)}>复制</button> : null}</dd>
+        <dt>URL</dt><dd>{info.url || "—"}</dd>
+        <dt>Zotero Key</dt><dd>{info.zoteroItemKey} <button type="button" onClick={() => void navigator.clipboard.writeText(info.zoteroItemKey)}>复制</button></dd>
+        <dt>Collection</dt><dd>{parseList(info.collectionsJson).join("；") || "—"}</dd>
+        <dt>Tags</dt><dd>{parseList(info.tagsJson).join("；") || "—"}</dd>
+        <dt>更新时间</dt><dd>{info.zoteroDateModified ?? "—"} / 本地 {info.refreshedAt}</dd>
+        <dt>来源状态</dt><dd>{info.sourceState}</dd>
+        <dt>摘要</dt><dd>{info.abstractNote || "—"}</dd>
+      </dl>
+      <h3>附件</h3>
+      {info.attachments.map((attachment) => (
+        <button
+          className="secondary attachment-row"
+          type="button"
+          disabled={!attachment.localPathAvailable}
+          key={attachment.id}
+          onClick={() => void libraryApi.openAttachment(attachment.id).catch((reason) => onError(toErrorMessage(reason)))}
+        >
+          {attachment.filename || attachment.title} {attachment.isPrimary ? "· PRIMARY" : ""}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function KnowledgePanel({ paperId, entries, reload, onGraphChanged, onError }: {
+  paperId: string;
+  entries: KnowledgeEntry[];
+  reload: () => Promise<void>;
+  onGraphChanged: () => Promise<void>;
+  onError: (error: string) => void;
+}) {
+  const [editing, setEditing] = useState<KnowledgeEntry | null>(null);
+  const [entryType, setEntryType] = useState<KnowledgeEntryType>("conclusion");
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const dragId = useRef<string | null>(null);
+
+  const startNew = (type: KnowledgeEntryType) => { setEditing(null); setEntryType(type); setTitle(""); setContent(""); };
+  const edit = (entry: KnowledgeEntry) => { setEditing(entry); setEntryType(entry.entryType); setTitle(entry.title); setContent(entry.contentMd); };
+  const save = async () => {
+    try {
+      if (editing) await knowledgeApi.updateEntry(editing.id, entryType, title, content);
+      else await knowledgeApi.createEntry(paperId, entryType, title, content);
+      await reload();
+      setEditing(null); setTitle(""); setContent("");
+    } catch (reason) { onError(toErrorMessage(reason)); }
+  };
+  const reorder = async (targetId: string) => {
+    if (!dragId.current || dragId.current === targetId) return;
+    const ids = entries.map((entry) => entry.id);
+    const from = ids.indexOf(dragId.current); const to = ids.indexOf(targetId);
+    if (from < 0 || to < 0) return;
+    const [moved] = ids.splice(from, 1);
+    if (!moved) return;
+    ids.splice(to, 0, moved);
+    dragId.current = null;
+    try { await knowledgeApi.reorderEntries(paperId, ids); await reload(); } catch (reason) { onError(toErrorMessage(reason)); }
+  };
+  return (
+    <div className="knowledge-panel">
+      <div className="knowledge-list">
+        <div className="knowledge-shortcuts">
+          {(Object.keys(ENTRY_LABELS) as KnowledgeEntryType[]).map((type) => <button type="button" key={type} onClick={() => startNew(type)}>+ {ENTRY_LABELS[type]}</button>)}
+        </div>
+        {entries.map((entry) => (
+          <article draggable key={entry.id} onDragStart={() => { dragId.current = entry.id; }} onDragOver={(event) => event.preventDefault()} onDrop={() => void reorder(entry.id)}>
+            <button type="button" onClick={() => edit(entry)}>
+              <span>{ENTRY_LABELS[entry.entryType]} {entry.isPromoted ? "· 已提升" : ""}</span>
+              <strong>{entry.title || entry.contentMd.slice(0, 40)}</strong>
+            </button>
+            <div>
+              <button type="button" onClick={() => void knowledgeApi.promoteEntry(entry.id, !entry.isPromoted).then(async () => { await reload(); await onGraphChanged(); }).catch((reason) => onError(toErrorMessage(reason)))}>{entry.isPromoted ? "撤销提升" : "提升"}</button>
+              <button className="danger" type="button" onClick={() => { if (window.confirm("删除该关键条目？")) void knowledgeApi.deleteEntry(entry.id).then(reload).then(onGraphChanged).catch((reason) => onError(toErrorMessage(reason))); }}>删除</button>
+            </div>
+          </article>
+        ))}
+      </div>
+      <div className="knowledge-editor">
+        <select value={entryType} onChange={(event) => setEntryType(event.target.value as KnowledgeEntryType)}>{(Object.keys(ENTRY_LABELS) as KnowledgeEntryType[]).map((type) => <option value={type} key={type}>{ENTRY_LABELS[type]}</option>)}</select>
+        <input value={title} maxLength={120} onChange={(event) => setTitle(event.target.value)} placeholder="可选短标题" />
+        <textarea value={content} onChange={(event) => setContent(event.target.value)} placeholder="Markdown 内容" />
+        <button type="button" disabled={!content.trim()} onClick={() => void save()}>保存关键条目</button>
+        <MarkdownPreview>{content}</MarkdownPreview>
+      </div>
+    </div>
+  );
+}
+
+function NotesPanel({ paperId, notes, zoteroNotes, reload, registerFlush, onError }: {
+  paperId: string;
+  notes: Note[];
+  zoteroNotes: PaperInfo["zoteroNotes"];
+  reload: () => Promise<void>;
+  registerFlush: (flush: Flush) => void;
+  onError: (error: string) => void;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(notes[0]?.id ?? null);
+  const selected = useMemo(() => notes.find((note) => note.id === selectedId) ?? null, [notes, selectedId]);
+  const [title, setTitle] = useState(selected?.title ?? "");
+  const [content, setContent] = useState(selected?.contentMd ?? "");
+  const [dirty, setDirty] = useState(false);
+  const [status, setStatus] = useState("已保存");
+
+  useEffect(() => { setTitle(selected?.title ?? ""); setContent(selected?.contentMd ?? ""); setDirty(false); }, [selectedId, selected?.updatedAt]);
+  const saveNow = useCallback(async () => {
+    if (!dirty || !selected) return;
+    setStatus("保存中…");
+    const saved = await knowledgeApi.updateNote(selected.id, selected.parentNoteId, title, content);
+    setDirty(false); setStatus("已保存");
+    await reload();
+    setSelectedId(saved.id);
+  }, [content, dirty, reload, selected, title]);
+  useEffect(() => { registerFlush(saveNow); }, [registerFlush, saveNow]);
+  useEffect(() => {
+    if (!dirty) return;
+    setStatus("等待自动保存…");
+    const timer = window.setTimeout(() => void saveNow().catch((reason) => onError(toErrorMessage(reason))), 600);
+    return () => window.clearTimeout(timer);
+  }, [dirty, onError, saveNow]);
+
+  const choose = async (id: string) => { try { await saveNow(); setSelectedId(id); } catch (reason) { onError(toErrorMessage(reason)); } };
+  const create = async (parentNoteId: string | null) => {
+    try { await saveNow(); const note = await knowledgeApi.createNote(paperId, parentNoteId, "新笔记", ""); await reload(); setSelectedId(note.id); } catch (reason) { onError(toErrorMessage(reason)); }
+  };
+  const renderTree = (parentId: string | null, depth = 0): ReactNode => notes.filter((note) => note.parentNoteId === parentId).map((note) => (
+    <div key={note.id}>
+      <button className={selectedId === note.id ? "is-active" : ""} style={{ paddingLeft: 9 + depth * 15 }} type="button" onClick={() => void choose(note.id)}>{note.title}</button>
+      {renderTree(note.id, depth + 1)}
+    </div>
+  ));
+  return (
+    <div className="notes-panel">
+      <aside className="notes-tree">
+        <div><button type="button" onClick={() => void create(null)}>+ 根笔记</button><button type="button" disabled={!selected} onClick={() => selected && void create(selected.id)}>+ 子笔记</button></div>
+        {renderTree(null)}
+        <h4>Zotero 只读笔记</h4>
+        {zoteroNotes.map((note) => <details key={note.id}><summary>Zotero · {note.zoteroNoteKey}</summary><p>{note.plainText}</p></details>)}
+      </aside>
+      <section className="note-editor">
+        {selected ? (
+          <>
+            <div className="note-editor-heading"><span>{status}</span><button className="danger" type="button" onClick={() => { if (window.confirm("删除该笔记及全部子笔记？")) void knowledgeApi.deleteNote(selected.id).then(async () => { setSelectedId(null); await reload(); }).catch((reason) => onError(toErrorMessage(reason))); }}>删除笔记树</button></div>
+            <input value={title} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} />
+            <div className="note-editor-columns">
+              <textarea value={content} onChange={(event) => { setContent(event.target.value); setDirty(true); }} placeholder="Markdown；公式示例：$E=mc^2$" />
+              <MarkdownPreview>{content}</MarkdownPreview>
+            </div>
+          </>
+        ) : <div className="detail-empty">创建或选择一条本地 Markdown 笔记。</div>}
+      </section>
+    </div>
+  );
+}

@@ -162,6 +162,21 @@ pub fn get_project_graph(
            ON g.project_id = pp.project_id AND g.node_type = 'paper'
           AND g.node_ref_id = pp.paper_id
          WHERE pp.project_id = ?1
+         UNION ALL
+         SELECT
+            'knowledge', ke.id,
+            UPPER(REPLACE(ke.entry_type, '_', ' ')) || CHAR(10) ||
+              COALESCE(NULLIF(ke.title, ''), SUBSTR(ke.content_md, 1, 48)),
+            ke.paper_id,
+            COALESCE(g.x, 0), COALESCE(g.y, 0),
+            COALESCE(g.pinned, 0), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0),
+            NULL, NULL, '', '', NULL, 0, 0
+         FROM knowledge_entries ke
+         JOIN project_papers pp ON pp.paper_id = ke.paper_id
+         LEFT JOIN graph_nodes g
+           ON g.project_id = pp.project_id AND g.node_type = 'knowledge'
+          AND g.node_ref_id = ke.id
+         WHERE pp.project_id = ?1 AND ke.is_promoted = 1
          ORDER BY 1 DESC, 2",
     )?;
     let nodes = statement
@@ -211,7 +226,13 @@ pub fn get_project_graph(
          WHERE pp.project_id = ?1 AND NOT EXISTS(
             SELECT 1 FROM project_paper_modules ppm
             WHERE ppm.project_id = pp.project_id AND ppm.paper_id = pp.paper_id
-         )",
+         )
+         UNION ALL
+         SELECT 'member:knowledge:' || ke.id,
+                ke.paper_id, ke.id, 'membership'
+         FROM knowledge_entries ke
+         JOIN project_papers pp ON pp.paper_id = ke.paper_id
+         WHERE pp.project_id = ?1 AND ke.is_promoted = 1",
     )?;
     let edges = edge_statement
         .query_map(params![project_id], |row| {

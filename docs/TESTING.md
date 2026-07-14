@@ -77,3 +77,14 @@ Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra
 - 500 文献 + 500 边 preset 构图约 25–30 ms，1000 次位置更新满足 1 秒测试预算；没有启动持续布局。
 - TypeScript strict 与 Vite 生产构建通过，Cytoscape 独立 chunk 442.92 kB / gzip 141.93 kB。
 - `pnpm tauri build --no-bundle` Windows release 构建通过。
+
+## Phase 5 增量验证
+
+- Rust 测试总数增至 37，全部通过；严格 Clippy 零警告。
+- 关键条目集成测试覆盖 CRUD、完整集合排序、提升/撤销知识节点，以及数据库重开后的持久化。
+- 多级笔记集成测试覆盖三层父子树、600 ms 前端自动保存 payload、循环/跨文献父节点拒绝和确认后的子树级联删除。
+- Zotero note 仅通过文献信息只读命令返回，前端测试确认只读来源区没有编辑控件。
+- Vitest：5 个文件、8 个测试通过；新增 Markdown、KaTeX 和笔记自动保存交互覆盖。
+- TypeScript strict 与 Vite 生产构建通过；文献详情及 Markdown/KaTeX 按需拆分，不进入约 224.76 kB 的主入口脚本。
+- `pnpm tauri build --no-bundle` Windows release 构建通过。
+- 依赖仅安装在 LiteratureMind 自身目录，未安装或升级全局 Node、pnpm、Rust 或系统组件。

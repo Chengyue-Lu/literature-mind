@@ -1,0 +1,85 @@
+use serde::{Deserialize, Serialize};
+
+use crate::models::library::PaperAttachment;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperInfo {
+    pub id: String,
+    pub item_type: String,
+    pub title: String,
+    pub short_title: String,
+    pub creators_display: String,
+    pub year: Option<i64>,
+    pub publication_title: String,
+    pub impact_factor_value: String,
+    pub impact_factor_year: String,
+    pub journal_quartile: String,
+    pub doi: String,
+    pub url: String,
+    pub abstract_note: String,
+    pub zotero_item_key: String,
+    pub collections_json: String,
+    pub tags_json: String,
+    pub zotero_date_modified: Option<String>,
+    pub refreshed_at: String,
+    pub source_state: String,
+    pub attachments: Vec<PaperAttachment>,
+    pub zotero_notes: Vec<ZoteroNote>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ZoteroNote {
+    pub id: String,
+    pub zotero_note_key: String,
+    pub html_raw: String,
+    pub plain_text: String,
+    pub refreshed_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeEntry {
+    pub id: String,
+    pub paper_id: String,
+    pub entry_type: String,
+    pub title: String,
+    pub content_md: String,
+    pub sort_order: i64,
+    pub is_promoted: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeEntryInput {
+    pub paper_id: String,
+    pub entry_type: String,
+    pub title: String,
+    pub content_md: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Note {
+    pub id: String,
+    pub paper_id: String,
+    pub parent_note_id: Option<String>,
+    pub title: String,
+    pub content_md: String,
+    pub note_type: String,
+    pub sort_order: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteInput {
+    pub paper_id: String,
+    pub parent_note_id: Option<String>,
+    pub title: String,
+    pub content_md: String,
+}

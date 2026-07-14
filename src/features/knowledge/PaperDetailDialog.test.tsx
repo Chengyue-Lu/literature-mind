@@ -1,0 +1,104 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import type { Note, PaperInfo } from "../../types/knowledge";
+import { knowledgeApi } from "./knowledgeApi";
+import { MarkdownPreview } from "./MarkdownPreview";
+import { PaperDetailDialog } from "./PaperDetailDialog";
+
+vi.mock("./knowledgeApi", () => ({
+  knowledgeApi: {
+    getPaperInfo: vi.fn(),
+    listEntries: vi.fn(),
+    listNotes: vi.fn(),
+    createEntry: vi.fn(),
+    updateEntry: vi.fn(),
+    deleteEntry: vi.fn(),
+    reorderEntries: vi.fn(),
+    promoteEntry: vi.fn(),
+    createNote: vi.fn(),
+    updateNote: vi.fn(),
+    deleteNote: vi.fn(),
+  },
+}));
+
+const note: Note = {
+  id: "note-1",
+  paperId: "paper-1",
+  parentNoteId: null,
+  title: "研究笔记",
+  contentMd: "旧内容",
+  noteType: "markdown",
+  sortOrder: 0,
+  createdAt: "2026-07-15T00:00:00Z",
+  updatedAt: "2026-07-15T00:00:00Z",
+};
+
+const info: PaperInfo = {
+  id: "paper-1",
+  itemType: "journalArticle",
+  title: "测试文献",
+  shortTitle: "",
+  creatorsDisplay: "作者甲",
+  year: 2026,
+  publicationTitle: "测试期刊",
+  impactFactorValue: "5.2",
+  impactFactorYear: "2025",
+  journalQuartile: "Q1",
+  doi: "10.1000/test",
+  url: "https://example.test",
+  abstractNote: "摘要",
+  zoteroItemKey: "ZOTERO01",
+  collectionsJson: "[]",
+  tagsJson: "[]",
+  zoteroDateModified: "2026-07-15T00:00:00Z",
+  refreshedAt: "2026-07-15T00:00:00Z",
+  sourceState: "available",
+  attachments: [],
+  zoteroNotes: [{
+    id: "zotero-note-1",
+    zoteroNoteKey: "READONLY1",
+    htmlRaw: "<p>Zotero 原文</p>",
+    plainText: "Zotero 原文",
+    refreshedAt: "2026-07-15T00:00:00Z",
+  }],
+};
+
+beforeEach(() => {
+  vi.mocked(knowledgeApi.getPaperInfo).mockResolvedValue(info);
+  vi.mocked(knowledgeApi.listEntries).mockResolvedValue([]);
+  vi.mocked(knowledgeApi.listNotes).mockResolvedValue([note]);
+  vi.mocked(knowledgeApi.updateNote).mockImplementation(async (_id, parentNoteId, title, contentMd) => ({
+    ...note,
+    parentNoteId,
+    title,
+    contentMd,
+    updatedAt: "2026-07-15T00:00:01Z",
+  }));
+});
+
+test("renders Markdown and basic math without enabling raw HTML", () => {
+  const { container } = render(<MarkdownPreview>{"**结论**：$E=mc^2$"}</MarkdownPreview>);
+
+  expect(screen.getByText("结论").tagName).toBe("STRONG");
+  expect(container.querySelector(".katex")).toBeInTheDocument();
+});
+
+test("autosaves local notes after 600 ms and keeps Zotero notes read-only", async () => {
+  render(<PaperDetailDialog paperId="paper-1" onClose={vi.fn()} onGraphChanged={vi.fn()} />);
+
+  await screen.findByRole("heading", { name: "测试文献" });
+  fireEvent.click(screen.getByRole("button", { name: "笔记" }));
+  const editor = await screen.findByPlaceholderText("Markdown；公式示例：$E=mc^2$");
+  fireEvent.change(editor, { target: { value: "自动保存的新内容" } });
+
+  await waitFor(() => expect(knowledgeApi.updateNote).toHaveBeenCalledWith(
+    "note-1",
+    null,
+    "研究笔记",
+    "自动保存的新内容",
+  ), { timeout: 1500 });
+
+  expect(screen.getByText("Zotero · READONLY1")).toBeInTheDocument();
+  expect(screen.getAllByRole("textbox")).toHaveLength(2);
+});
