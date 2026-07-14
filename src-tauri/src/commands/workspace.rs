@@ -1,0 +1,195 @@
+use tauri::State;
+
+use crate::models::workspace::{GraphView, Module, NodePositionInput, Project, ProjectGraph};
+use crate::services::workspace_service::{self, ModuleInput};
+use crate::state::AppState;
+
+#[tauri::command]
+pub fn list_projects(state: State<'_, AppState>) -> Result<Vec<Project>, String> {
+    state
+        .with_runtime(|runtime| workspace_service::list_projects(&runtime.database.connection))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn create_project(
+    name: String,
+    description: String,
+    state: State<'_, AppState>,
+) -> Result<Project, String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::create_project(
+            &mut runtime.database.connection,
+            &paths,
+            name,
+            description,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn update_project(
+    id: String,
+    name: String,
+    description: String,
+    state: State<'_, AppState>,
+) -> Result<Project, String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::update_project(
+            &mut runtime.database.connection,
+            &paths,
+            id,
+            name,
+            description,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn archive_project(id: String, state: State<'_, AppState>) -> Result<Project, String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::archive_project(&mut runtime.database.connection, &paths, id)
+    })
+}
+
+#[tauri::command]
+pub fn delete_project(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::delete_project(&mut runtime.database.connection, &paths, id)
+    })
+}
+
+#[tauri::command]
+pub fn list_modules(project_id: String, state: State<'_, AppState>) -> Result<Vec<Module>, String> {
+    state
+        .with_runtime(|runtime| {
+            workspace_service::list_modules(&runtime.database.connection, project_id)
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn create_module(
+    project_id: String,
+    parent_id: Option<String>,
+    name: String,
+    description: String,
+    color_key: String,
+    state: State<'_, AppState>,
+) -> Result<Module, String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::create_module(
+            &mut runtime.database.connection,
+            &paths,
+            ModuleInput {
+                project_id,
+                parent_id,
+                name,
+                description,
+                color_key,
+            },
+        )
+    })
+}
+
+#[tauri::command]
+pub fn update_module(
+    id: String,
+    name: String,
+    description: String,
+    color_key: String,
+    state: State<'_, AppState>,
+) -> Result<Module, String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::update_module(
+            &mut runtime.database.connection,
+            &paths,
+            id,
+            name,
+            description,
+            color_key,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn move_module(
+    id: String,
+    parent_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Module, String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::move_module(&mut runtime.database.connection, &paths, id, parent_id)
+    })
+}
+
+#[tauri::command]
+pub fn delete_module(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::delete_module(&mut runtime.database.connection, &paths, id)
+    })
+}
+
+#[tauri::command]
+pub fn get_project_graph(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> Result<ProjectGraph, String> {
+    state
+        .with_runtime(|runtime| {
+            workspace_service::get_project_graph(&runtime.database.connection, project_id)
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn save_node_positions(
+    project_id: String,
+    positions: Vec<NodePositionInput>,
+    state: State<'_, AppState>,
+) -> Result<ProjectGraph, String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::save_node_positions(
+            &mut runtime.database.connection,
+            &paths,
+            project_id,
+            positions,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn save_graph_view(
+    project_id: String,
+    view: GraphView,
+    state: State<'_, AppState>,
+) -> Result<ProjectGraph, String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::save_graph_view(
+            &mut runtime.database.connection,
+            &paths,
+            project_id,
+            view,
+        )
+    })
+}
+
+fn write_command<T>(
+    state: &State<'_, AppState>,
+    operation: impl FnOnce(&mut crate::state::AppRuntime) -> Result<T, crate::error::AppError>,
+) -> Result<T, String> {
+    state.with_runtime_mut(operation).map_err(|error| {
+        state.log_error(&error.to_string());
+        error.to_string()
+    })
+}

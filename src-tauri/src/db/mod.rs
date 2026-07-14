@@ -166,6 +166,10 @@ fn ensure_daily_backup(connection: &mut Connection, paths: &DataPaths) -> Result
     Ok(())
 }
 
+pub fn prepare_write(connection: &mut Connection, paths: &DataPaths) -> Result<(), AppError> {
+    ensure_daily_backup(connection, paths)
+}
+
 pub fn now_utc() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }

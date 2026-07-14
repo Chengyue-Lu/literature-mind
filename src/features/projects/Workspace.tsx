@@ -1,0 +1,512 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import type { AppStatus } from "../../types/app";
+import type {
+  GraphNode,
+  Project,
+  ProjectGraph,
+  ResearchModule,
+} from "../../types/workspace";
+import { GraphCanvas } from "../graph/GraphCanvas";
+import { ModuleTree } from "../modules/ModuleTree";
+import { workspaceApi } from "./workspaceApi";
+import {
+  WorkspaceEditor,
+  type EditorTarget,
+  type EditorValue,
+} from "./WorkspaceEditor";
+
+interface WorkspaceProps {
+  appStatus: AppStatus;
+  zoteroConnected: boolean;
+  zoteroMessage: string;
+  backupMessage: string;
+  onRefreshZotero: () => Promise<void>;
+  onOpenProbe: () => void;
+  onManualBackup: () => Promise<void>;
+}
+
+interface Selection {
+  type: "project" | "module";
+  id: string;
+}
+
+export function Workspace({
+  appStatus,
+  zoteroConnected,
+  zoteroMessage,
+  backupMessage,
+  onRefreshZotero,
+  onOpenProbe,
+  onManualBackup,
+}: WorkspaceProps) {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
+  const [modules, setModules] = useState<ResearchModule[]>([]);
+  const [graph, setGraph] = useState<ProjectGraph | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [editor, setEditor] = useState<EditorTarget | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const currentProject = useMemo(
+    () => projects.find((project) => project.id === currentProjectId) ?? null,
+    [projects, currentProjectId],
+  );
+  const selectedModule = useMemo(
+    () =>
+      selection?.type === "module"
+        ? modules.find((module) => module.id === selection.id) ?? null
+        : null,
+    [modules, selection],
+  );
+
+  const refreshProjects = useCallback(async (preferredId?: string) => {
+    const loaded = await workspaceApi.listProjects();
+    setProjects(loaded);
+    setCurrentProjectId((current) => {
+      const requested = preferredId ?? current;
+      if (requested && loaded.some((project) => project.id === requested)) {
+        return requested;
+      }
+      return loaded.find((project) => project.status === "active")?.id ?? loaded[0]?.id ?? null;
+    });
+  }, []);
+
+  const refreshCurrentWorkspace = useCallback(async () => {
+    if (!currentProjectId) {
+      setModules([]);
+      setGraph(null);
+      setSelection(null);
+      return;
+    }
+    const [loadedModules, loadedGraph] = await Promise.all([
+      workspaceApi.listModules(currentProjectId),
+      workspaceApi.getProjectGraph(currentProjectId),
+    ]);
+    setModules(loadedModules);
+    setGraph(loadedGraph);
+    setSelection((current) => {
+      if (
+        current?.type === "module" &&
+        !loadedModules.some((module) => module.id === current.id)
+      ) {
+        return { type: "project", id: currentProjectId };
+      }
+      return current ?? { type: "project", id: currentProjectId };
+    });
+  }, [currentProjectId]);
+
+  useEffect(() => {
+    void refreshProjects().catch((reason: unknown) => setError(String(reason)));
+  }, [refreshProjects]);
+
+  useEffect(() => {
+    void refreshCurrentWorkspace().catch((reason: unknown) => setError(String(reason)));
+  }, [refreshCurrentWorkspace]);
+
+  const submitEditor = async (value: EditorValue) => {
+    if (!editor) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      if (editor.kind === "new-project") {
+        const created = await workspaceApi.createProject(value.name, value.description);
+        await refreshProjects(created.id);
+      } else if (editor.kind === "edit-project") {
+        await workspaceApi.updateProject(
+          editor.project.id,
+          value.name,
+          value.description,
+        );
+        await refreshProjects(editor.project.id);
+      } else if (editor.kind === "new-module") {
+        await workspaceApi.createModule(
+          editor.projectId,
+          value.parentId,
+          value.name,
+          value.description,
+          value.colorKey,
+        );
+        await refreshCurrentWorkspace();
+        await refreshProjects(editor.projectId);
+      } else {
+        await workspaceApi.updateModule(
+          editor.module.id,
+          value.name,
+          value.description,
+          value.colorKey,
+        );
+        if (value.parentId !== editor.module.parentId) {
+          await workspaceApi.moveModule(editor.module.id, value.parentId);
+        }
+        await refreshCurrentWorkspace();
+      }
+      setEditor(null);
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const archiveCurrentProject = async () => {
+    if (!currentProject) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await workspaceApi.archiveProject(currentProject.id);
+      await refreshProjects();
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteCurrentProject = async () => {
+    if (
+      !currentProject ||
+      !window.confirm("确定删除该项目吗？项目关联和图谱位置将删除，全局文献不会因项目删除而删除。")
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await workspaceApi.deleteProject(currentProject.id);
+      await refreshProjects();
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteSelectedModule = async () => {
+    if (
+      !selectedModule ||
+      !window.confirm("确定删除该模块及其子模块吗？文献全局记录不会删除。")
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await workspaceApi.deleteModule(selectedModule.id);
+      await refreshCurrentWorkspace();
+      if (currentProjectId) {
+        await refreshProjects(currentProjectId);
+      }
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const selectGraphNode = (node: GraphNode) => {
+    setSettingsOpen(false);
+    setSelection({
+      type: node.nodeType === "project" ? "project" : "module",
+      id: node.refId,
+    });
+  };
+
+  return (
+    <main className="workspace-shell">
+      <header className="workspace-topbar">
+        <div className="brand-lockup">
+          <span className="brand-mark">LM</span>
+          <strong>LiteratureMind</strong>
+        </div>
+        <select
+          className="project-switcher"
+          value={currentProjectId ?? ""}
+          onChange={(event) => {
+            setCurrentProjectId(event.target.value || null);
+            setSelection(null);
+            setSettingsOpen(false);
+          }}
+        >
+          <option value="">选择项目</option>
+          {projects.map((project) => (
+            <option value={project.id} key={project.id}>
+              {project.status === "archived" ? "[已归档] " : ""}
+              {project.name}
+            </option>
+          ))}
+        </select>
+        <button type="button" onClick={() => setEditor({ kind: "new-project" })}>
+          新建项目
+        </button>
+        <button type="button" disabled title="Phase 3">
+          添加 Zotero 文献
+        </button>
+        <button className="secondary" type="button" disabled title="Phase 7">
+          本地搜索
+        </button>
+        <div className="topbar-spacer" />
+        <button
+          className={zoteroConnected ? "connection-pill is-connected" : "connection-pill"}
+          type="button"
+          title={zoteroMessage}
+          onClick={() => void onRefreshZotero()}
+        >
+          <span />
+          {zoteroConnected ? "Zotero 已连接" : "Zotero 未连接"}
+        </button>
+        <button
+          className="secondary"
+          type="button"
+          onClick={() => {
+            setSettingsOpen((current) => !current);
+            setSelection(null);
+          }}
+        >
+          设置
+        </button>
+      </header>
+
+      <div className="workspace-main">
+        <aside className="workspace-sidebar">
+          <div className="sidebar-heading">
+            <div>
+              <span className="eyebrow">Research structure</span>
+              <h2>项目与模块</h2>
+            </div>
+            <button
+              className="icon-button"
+              type="button"
+              disabled={!currentProject}
+              title="新建根模块"
+              onClick={() =>
+                currentProject &&
+                setEditor({
+                  kind: "new-module",
+                  projectId: currentProject.id,
+                  parentId: null,
+                })
+              }
+            >
+              +
+            </button>
+          </div>
+
+          {currentProject ? (
+            <>
+              <button
+                type="button"
+                className={
+                  selection?.type === "project"
+                    ? "project-tree-root is-selected"
+                    : "project-tree-root"
+                }
+                onClick={() => {
+                  setSelection({ type: "project", id: currentProject.id });
+                  setSettingsOpen(false);
+                }}
+              >
+                <span>P</span>
+                <div>
+                  <strong>{currentProject.name}</strong>
+                  <small>
+                    {currentProject.moduleCount} 模块 · {currentProject.paperCount} 文献
+                  </small>
+                </div>
+              </button>
+              <ModuleTree
+                modules={modules}
+                selectedId={selection?.type === "module" ? selection.id : null}
+                onSelect={(module) => {
+                  setSelection({ type: "module", id: module.id });
+                  setSettingsOpen(false);
+                }}
+              />
+            </>
+          ) : (
+            <div className="sidebar-empty large">
+              <strong>还没有科研项目</strong>
+              <span>创建第一个项目开始组织文献。</span>
+            </div>
+          )}
+
+          <div className="sidebar-secondary">
+            <span className="eyebrow">Zotero collections</span>
+            <p>Collection 只读树将在 Phase 3 导入流程中接入。</p>
+          </div>
+        </aside>
+
+        <section className="workspace-canvas">
+          {error ? <div className="workspace-error">{error}</div> : null}
+          {graph ? (
+            <GraphCanvas
+              graph={graph}
+              selectedRefId={selection?.id ?? null}
+              onSelect={selectGraphNode}
+              onSavePosition={async (position) => {
+                try {
+                  const saved = await workspaceApi.saveNodePositions(graph.projectId, [
+                    position,
+                  ]);
+                  setGraph(saved);
+                  return saved;
+                } catch (reason) {
+                  setError(String(reason));
+                  return graph;
+                }
+              }}
+              onSaveView={async (view) => {
+                try {
+                  const saved = await workspaceApi.saveGraphView(graph.projectId, view);
+                  setGraph(saved);
+                  return saved;
+                } catch (reason) {
+                  setError(String(reason));
+                  return graph;
+                }
+              }}
+            />
+          ) : (
+            <div className="workspace-welcome">
+              <span>PROJECT / MODULE / PAPER</span>
+              <h1>把研究问题放在中心。</h1>
+              <p>创建项目后，固定项目节点和可拖拽模块节点会出现在这里。</p>
+              <button type="button" onClick={() => setEditor({ kind: "new-project" })}>
+                创建第一个项目
+              </button>
+            </div>
+          )}
+        </section>
+
+        <aside className="workspace-inspector">
+          {settingsOpen ? (
+            <div className="inspector-content">
+              <span className="eyebrow">Settings</span>
+              <h2>本地数据</h2>
+              <dl>
+                <dt>数据目录</dt>
+                <dd>{appStatus.dataRoot}</dd>
+                <dt>数据库</dt>
+                <dd>Schema v{appStatus.schemaVersion} · {appStatus.databaseStatus}</dd>
+                <dt>实例</dt>
+                <dd>{appStatus.instanceUuid}</dd>
+              </dl>
+              <button type="button" disabled={busy} onClick={() => void onManualBackup()}>
+                创建手动备份
+              </button>
+              {backupMessage ? <div className="notice is-success">{backupMessage}</div> : null}
+              <button className="secondary full-width" type="button" onClick={onOpenProbe}>
+                打开只读 Zotero 技术探针
+              </button>
+            </div>
+          ) : selectedModule ? (
+            <div className="inspector-content">
+              <span className="eyebrow">Research module</span>
+              <h2>{selectedModule.name}</h2>
+              <p>{selectedModule.description || "暂无模块说明。"}</p>
+              <dl>
+                <dt>颜色</dt>
+                <dd>{selectedModule.colorKey}</dd>
+                <dt>层级</dt>
+                <dd>{selectedModule.parentId ? "子模块" : "根模块"}</dd>
+              </dl>
+              <button
+                type="button"
+                onClick={() =>
+                  setEditor({ kind: "edit-module", module: selectedModule })
+                }
+              >
+                编辑 / 移动
+              </button>
+              <button
+                className="secondary full-width"
+                type="button"
+                onClick={() =>
+                  currentProject &&
+                  setEditor({
+                    kind: "new-module",
+                    projectId: currentProject.id,
+                    parentId: selectedModule.id,
+                  })
+                }
+              >
+                新建子模块
+              </button>
+              <button
+                className="danger full-width"
+                type="button"
+                disabled={busy}
+                onClick={() => void deleteSelectedModule()}
+              >
+                删除模块树
+              </button>
+            </div>
+          ) : currentProject ? (
+            <div className="inspector-content">
+              <span className="eyebrow">Research project</span>
+              <h2>{currentProject.name}</h2>
+              <p>{currentProject.description || "暂无项目说明。"}</p>
+              <dl>
+                <dt>状态</dt>
+                <dd>{currentProject.status === "active" ? "进行中" : "已归档"}</dd>
+                <dt>模块</dt>
+                <dd>{currentProject.moduleCount}</dd>
+                <dt>文献</dt>
+                <dd>{currentProject.paperCount}</dd>
+              </dl>
+              <button
+                type="button"
+                onClick={() =>
+                  setEditor({ kind: "edit-project", project: currentProject })
+                }
+              >
+                编辑项目
+              </button>
+              <button
+                className="secondary full-width"
+                type="button"
+                disabled={busy || currentProject.status === "archived"}
+                onClick={() => void archiveCurrentProject()}
+              >
+                归档项目
+              </button>
+              <button
+                className="danger full-width"
+                type="button"
+                disabled={busy}
+                onClick={() => void deleteCurrentProject()}
+              >
+                删除项目
+              </button>
+            </div>
+          ) : (
+            <div className="inspector-empty">选择项目或模块查看详情</div>
+          )}
+        </aside>
+      </div>
+
+      <footer className="workspace-statusbar">
+        <span>{projects.length} 个项目</span>
+        <span>{modules.length} 个模块</span>
+        <span>{currentProject?.paperCount ?? 0} 篇文献</span>
+        <span className="statusbar-spacer" />
+        <span>数据库 {appStatus.databaseStatus}</span>
+        <span>{zoteroConnected ? "Zotero 已连接" : "Zotero 离线"}</span>
+      </footer>
+
+      {editor ? (
+        <WorkspaceEditor
+          target={editor}
+          modules={modules}
+          busy={busy}
+          error={error}
+          onClose={() => setEditor(null)}
+          onSubmit={submitEditor}
+        />
+      ) : null}
+    </main>
+  );
+}

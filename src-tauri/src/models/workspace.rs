@@ -1,0 +1,70 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub status: String,
+    pub sort_order: i64,
+    pub created_at: String,
+    pub updated_at: String,
+    pub module_count: i64,
+    pub paper_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Module {
+    pub id: String,
+    pub project_id: String,
+    pub parent_id: Option<String>,
+    pub name: String,
+    pub description: String,
+    pub color_key: String,
+    pub sort_order: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphNode {
+    pub node_type: String,
+    pub ref_id: String,
+    pub label: String,
+    pub parent_ref_id: Option<String>,
+    pub x: f64,
+    pub y: f64,
+    pub pinned: bool,
+    pub collapsed: bool,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphView {
+    pub viewport_x: f64,
+    pub viewport_y: f64,
+    pub zoom: f64,
+    pub show_membership_edges: bool,
+    pub show_relation_labels: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGraph {
+    pub project_id: String,
+    pub nodes: Vec<GraphNode>,
+    pub view: GraphView,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodePositionInput {
+    pub node_type: String,
+    pub ref_id: String,
+    pub x: f64,
+    pub y: f64,
+}

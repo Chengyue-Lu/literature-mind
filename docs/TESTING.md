@@ -44,3 +44,14 @@ Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra
 - 覆盖目录树、便携定位文件、默认配置、完整 schema、WAL/外键、每日备份、手动备份、重启持久化、实例 UUID、迁移前备份和主数据库丢失保护。
 - Tauri 目录选择插件和单实例插件在现有本机缓存中完成离线 Rust 构建，没有安装全局环境。
 - 双进程冒烟测试证明第二实例以状态 0 退出，第一实例保持响应。
+
+## Phase 2 增量验证
+
+- Rust 测试总数增至 28，全部通过。
+- Workspace Service 集成测试覆盖三层模块、跨项目父模块拒绝、循环拒绝、模块子树删除、项目归档，以及节点位置和视口在数据库重开后恢复。
+- `cargo fmt --check` 通过。
+- `cargo clippy --offline --all-targets --all-features -- -D warnings` 通过，零警告。
+- 前端 Node 测试总数增至 4，新增三层模块树和孤立模块可见性测试。
+- TypeScript strict 检查和 Vite 生产构建通过；41 个模块，JS 218.86 kB / gzip 68.73 kB。
+- `pnpm tauri build --no-bundle` release 构建通过，生成 `src-tauri/target/release/literature-mind.exe`。
+- 本阶段没有安装依赖或修改系统环境，Rust 与 Tauri 构建均使用本机已有离线缓存。

@@ -1,0 +1,432 @@
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::error::AppError;
+use crate::models::workspace::{GraphNode, GraphView, Module, Project, ProjectGraph};
+
+pub fn list_projects(connection: &Connection) -> Result<Vec<Project>, AppError> {
+    let mut statement = connection.prepare(
+        "SELECT
+            p.id, p.name, p.description, p.status, p.sort_order,
+            p.created_at, p.updated_at,
+            (SELECT COUNT(*) FROM modules m WHERE m.project_id = p.id),
+            (SELECT COUNT(*) FROM project_papers pp WHERE pp.project_id = p.id)
+         FROM projects p
+         ORDER BY CASE p.status WHEN 'active' THEN 0 ELSE 1 END,
+                  p.sort_order, p.created_at",
+    )?;
+    let rows = statement.query_map([], project_from_row)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn get_project(connection: &Connection, id: &str) -> Result<Project, AppError> {
+    connection
+        .query_row(
+            "SELECT
+                p.id, p.name, p.description, p.status, p.sort_order,
+                p.created_at, p.updated_at,
+                (SELECT COUNT(*) FROM modules m WHERE m.project_id = p.id),
+                (SELECT COUNT(*) FROM project_papers pp WHERE pp.project_id = p.id)
+             FROM projects p WHERE p.id = ?1",
+            params![id],
+            project_from_row,
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("项目 {id}")))
+}
+
+fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
+    Ok(Project {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        description: row.get(2)?,
+        status: row.get(3)?,
+        sort_order: row.get(4)?,
+        created_at: row.get(5)?,
+        updated_at: row.get(6)?,
+        module_count: row.get(7)?,
+        paper_count: row.get(8)?,
+    })
+}
+
+pub fn list_modules(connection: &Connection, project_id: &str) -> Result<Vec<Module>, AppError> {
+    let mut statement = connection.prepare(
+        "SELECT id, project_id, parent_id, name, description, color_key,
+                sort_order, created_at, updated_at
+         FROM modules
+         WHERE project_id = ?1
+         ORDER BY sort_order, created_at",
+    )?;
+    let rows = statement.query_map(params![project_id], |row| {
+        Ok(Module {
+            id: row.get(0)?,
+            project_id: row.get(1)?,
+            parent_id: row.get(2)?,
+            name: row.get(3)?,
+            description: row.get(4)?,
+            color_key: row.get(5)?,
+            sort_order: row.get(6)?,
+            created_at: row.get(7)?,
+            updated_at: row.get(8)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn module_project_id(connection: &Connection, module_id: &str) -> Result<String, AppError> {
+    connection
+        .query_row(
+            "SELECT project_id FROM modules WHERE id = ?1",
+            params![module_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("模块 {module_id}")))
+}
+
+pub fn parent_would_create_cycle(
+    connection: &Connection,
+    module_id: &str,
+    parent_id: &str,
+) -> Result<bool, AppError> {
+    connection
+        .query_row(
+            "WITH RECURSIVE descendants(id) AS (
+                SELECT id FROM modules WHERE parent_id = ?1
+                UNION ALL
+                SELECT m.id FROM modules m
+                JOIN descendants d ON m.parent_id = d.id
+             )
+             SELECT EXISTS(SELECT 1 FROM descendants WHERE id = ?2)",
+            params![module_id, parent_id],
+            |row| row.get(0),
+        )
+        .map_err(AppError::from)
+}
+
+pub fn get_project_graph(
+    connection: &Connection,
+    project_id: &str,
+) -> Result<ProjectGraph, AppError> {
+    get_project(connection, project_id)?;
+    let mut statement = connection.prepare(
+        "SELECT
+            'project', p.id, p.name, NULL,
+            COALESCE(g.x, 0), COALESCE(g.y, 0),
+            COALESCE(g.pinned, 1), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0)
+         FROM projects p
+         LEFT JOIN graph_nodes g
+           ON g.project_id = p.id AND g.node_type = 'project' AND g.node_ref_id = p.id
+         WHERE p.id = ?1
+         UNION ALL
+         SELECT
+            'module', m.id, m.name, COALESCE(m.parent_id, m.project_id),
+            COALESCE(g.x, 0), COALESCE(g.y, 0),
+            COALESCE(g.pinned, 0), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0)
+         FROM modules m
+         LEFT JOIN graph_nodes g
+           ON g.project_id = m.project_id AND g.node_type = 'module'
+          AND g.node_ref_id = m.id
+         WHERE m.project_id = ?1
+         ORDER BY 1 DESC, 2",
+    )?;
+    let nodes = statement
+        .query_map(params![project_id], |row| {
+            Ok(GraphNode {
+                node_type: row.get(0)?,
+                ref_id: row.get(1)?,
+                label: row.get(2)?,
+                parent_ref_id: row.get(3)?,
+                x: row.get(4)?,
+                y: row.get(5)?,
+                pinned: row.get::<_, i64>(6)? != 0,
+                collapsed: row.get::<_, i64>(7)? != 0,
+                hidden: row.get::<_, i64>(8)? != 0,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let view = connection
+        .query_row(
+            "SELECT viewport_x, viewport_y, zoom,
+                    show_membership_edges, show_relation_labels
+             FROM graph_views WHERE project_id = ?1",
+            params![project_id],
+            |row| {
+                Ok(GraphView {
+                    viewport_x: row.get(0)?,
+                    viewport_y: row.get(1)?,
+                    zoom: row.get(2)?,
+                    show_membership_edges: row.get::<_, i64>(3)? != 0,
+                    show_relation_labels: row.get::<_, i64>(4)? != 0,
+                })
+            },
+        )
+        .optional()?
+        .unwrap_or(GraphView {
+            viewport_x: 0.0,
+            viewport_y: 0.0,
+            zoom: 1.0,
+            show_membership_edges: true,
+            show_relation_labels: false,
+        });
+    Ok(ProjectGraph {
+        project_id: project_id.to_string(),
+        nodes,
+        view,
+    })
+}
+
+pub struct NewProject<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub description: &'a str,
+    pub sort_order: i64,
+    pub now: &'a str,
+}
+
+pub fn insert_project(connection: &Connection, project: NewProject<'_>) -> Result<(), AppError> {
+    connection.execute(
+        "INSERT INTO projects(
+            id, name, description, status, sort_order, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, 'active', ?4, ?5, ?5)",
+        params![
+            project.id,
+            project.name,
+            project.description,
+            project.sort_order,
+            project.now
+        ],
+    )?;
+    connection.execute(
+        "INSERT INTO graph_nodes(
+            project_id, node_type, node_ref_id, x, y,
+            pinned, collapsed, hidden, updated_at
+         ) VALUES (?1, 'project', ?1, 0, 0, 1, 0, 0, ?2)",
+        params![project.id, project.now],
+    )?;
+    connection.execute(
+        "INSERT INTO graph_views(
+            project_id, viewport_x, viewport_y, zoom,
+            show_membership_edges, show_relation_labels, updated_at
+         ) VALUES (?1, 0, 0, 1, 1, 0, ?2)",
+        params![project.id, project.now],
+    )?;
+    Ok(())
+}
+
+pub fn next_project_sort_order(connection: &Connection) -> Result<i64, AppError> {
+    connection
+        .query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM projects",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(AppError::from)
+}
+
+pub fn update_project(
+    connection: &Connection,
+    id: &str,
+    name: &str,
+    description: &str,
+    now: &str,
+) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "UPDATE projects SET name = ?2, description = ?3, updated_at = ?4 WHERE id = ?1",
+        params![id, name, description, now],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("项目 {id}")));
+    }
+    Ok(())
+}
+
+pub fn archive_project(connection: &Connection, id: &str, now: &str) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "UPDATE projects SET status = 'archived', updated_at = ?2 WHERE id = ?1",
+        params![id, now],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("项目 {id}")));
+    }
+    Ok(())
+}
+
+pub fn delete_project(connection: &Connection, id: &str) -> Result<(), AppError> {
+    let changed = connection.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("项目 {id}")));
+    }
+    Ok(())
+}
+
+pub struct NewModule<'a> {
+    pub id: &'a str,
+    pub project_id: &'a str,
+    pub parent_id: Option<&'a str>,
+    pub name: &'a str,
+    pub description: &'a str,
+    pub color_key: &'a str,
+    pub sort_order: i64,
+    pub x: f64,
+    pub y: f64,
+    pub now: &'a str,
+}
+
+pub fn insert_module(connection: &Connection, module: NewModule<'_>) -> Result<(), AppError> {
+    connection.execute(
+        "INSERT INTO modules(
+            id, project_id, parent_id, name, description, color_key,
+            sort_order, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+        params![
+            module.id,
+            module.project_id,
+            module.parent_id,
+            module.name,
+            module.description,
+            module.color_key,
+            module.sort_order,
+            module.now
+        ],
+    )?;
+    connection.execute(
+        "INSERT INTO graph_nodes(
+            project_id, node_type, node_ref_id, x, y,
+            pinned, collapsed, hidden, updated_at
+         ) VALUES (?1, 'module', ?2, ?3, ?4, 0, 0, 0, ?5)",
+        params![module.project_id, module.id, module.x, module.y, module.now],
+    )?;
+    Ok(())
+}
+
+pub fn next_module_sort_order(
+    connection: &Connection,
+    project_id: &str,
+    parent_id: Option<&str>,
+) -> Result<i64, AppError> {
+    connection
+        .query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1
+             FROM modules
+             WHERE project_id = ?1
+               AND ((parent_id IS NULL AND ?2 IS NULL) OR parent_id = ?2)",
+            params![project_id, parent_id],
+            |row| row.get(0),
+        )
+        .map_err(AppError::from)
+}
+
+pub fn module_count(connection: &Connection, project_id: &str) -> Result<i64, AppError> {
+    connection
+        .query_row(
+            "SELECT COUNT(*) FROM modules WHERE project_id = ?1",
+            params![project_id],
+            |row| row.get(0),
+        )
+        .map_err(AppError::from)
+}
+
+pub fn update_module(
+    connection: &Connection,
+    id: &str,
+    name: &str,
+    description: &str,
+    color_key: &str,
+    now: &str,
+) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "UPDATE modules
+         SET name = ?2, description = ?3, color_key = ?4, updated_at = ?5
+         WHERE id = ?1",
+        params![id, name, description, color_key, now],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("模块 {id}")));
+    }
+    Ok(())
+}
+
+pub fn move_module(
+    connection: &Connection,
+    id: &str,
+    parent_id: Option<&str>,
+    sort_order: i64,
+    now: &str,
+) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "UPDATE modules
+         SET parent_id = ?2, sort_order = ?3, updated_at = ?4
+         WHERE id = ?1",
+        params![id, parent_id, sort_order, now],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("模块 {id}")));
+    }
+    Ok(())
+}
+
+pub fn delete_module_tree(connection: &Connection, id: &str) -> Result<(), AppError> {
+    let project_id = module_project_id(connection, id)?;
+    connection.execute(
+        "WITH RECURSIVE subtree(id) AS (
+            SELECT id FROM modules WHERE id = ?1
+            UNION ALL
+            SELECT m.id FROM modules m JOIN subtree s ON m.parent_id = s.id
+         )
+         DELETE FROM graph_nodes
+         WHERE project_id = ?2 AND node_type = 'module'
+           AND node_ref_id IN (SELECT id FROM subtree)",
+        params![id, project_id],
+    )?;
+    connection.execute("DELETE FROM modules WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+pub fn update_node_position(
+    connection: &Connection,
+    project_id: &str,
+    node_type: &str,
+    ref_id: &str,
+    x: f64,
+    y: f64,
+    now: &str,
+) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "UPDATE graph_nodes
+         SET x = ?4, y = ?5, updated_at = ?6
+         WHERE project_id = ?1 AND node_type = ?2 AND node_ref_id = ?3",
+        params![project_id, node_type, ref_id, x, y, now],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("图谱节点 {node_type}:{ref_id}")));
+    }
+    Ok(())
+}
+
+pub fn update_graph_view(
+    connection: &Connection,
+    project_id: &str,
+    view: &GraphView,
+    now: &str,
+) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "UPDATE graph_views
+         SET viewport_x = ?2, viewport_y = ?3, zoom = ?4,
+             show_membership_edges = ?5, show_relation_labels = ?6,
+             updated_at = ?7
+         WHERE project_id = ?1",
+        params![
+            project_id,
+            view.viewport_x,
+            view.viewport_y,
+            view.zoom,
+            i64::from(view.show_membership_edges),
+            i64::from(view.show_relation_labels),
+            now
+        ],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("项目图谱视口 {project_id}")));
+    }
+    Ok(())
+}

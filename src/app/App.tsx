@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { Workspace } from "../features/projects/Workspace";
 import {
   chooseAndInitializeDataRoot,
   createManualBackup,
@@ -106,6 +107,7 @@ export function App() {
   const [dataRootError, setDataRootError] = useState("");
   const [dataRootBusy, setDataRootBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState("");
+  const [probeOpen, setProbeOpen] = useState(false);
   const inDesktop = isTauriRuntime();
 
   const refreshChecks = useCallback(async () => {
@@ -187,6 +189,63 @@ export function App() {
       setProbeState("error");
     }
   };
+
+  if (appStatus?.configured) {
+    return (
+      <>
+        <Workspace
+          appStatus={appStatus}
+          zoteroConnected={connection?.connected === true}
+          zoteroMessage={
+            connection?.message || connectionError || "正在检查 Zotero Local API…"
+          }
+          backupMessage={backupMessage}
+          onRefreshZotero={refreshChecks}
+          onOpenProbe={() => {
+            setProbeOpen(true);
+            void handleRunProbe();
+          }}
+          onManualBackup={handleManualBackup}
+        />
+
+        {probeOpen ? (
+          <div className="modal-backdrop probe-modal" role="dialog" aria-modal="true">
+            <section className="probe-dialog">
+              <div className="probe-dialog-heading">
+                <div>
+                  <span className="eyebrow">Read-only diagnostics</span>
+                  <h2>Zotero Local API 技术探针</h2>
+                  <p>仅读取最多 3 篇顶层条目及其子条目，不会修改 Zotero 数据。</p>
+                </div>
+                <button
+                  className="secondary"
+                  type="button"
+                  onClick={() => setProbeOpen(false)}
+                >
+                  关闭
+                </button>
+              </div>
+
+              {probeState === "loading" ? (
+                <div className="notice">正在执行只读探查…</div>
+              ) : null}
+              {probeError ? <div className="notice is-error">{probeError}</div> : null}
+              {probe?.warnings.map((warning) => (
+                <div className="notice" key={warning}>{warning}</div>
+              ))}
+              {probe ? (
+                <div className="paper-list">
+                  {probe.papers.map((paper, index) => (
+                    <PaperCard key={paper.itemKey} paper={paper} index={index} />
+                  ))}
+                </div>
+              ) : null}
+            </section>
+          </div>
+        ) : null}
+      </>
+    );
+  }
 
   return (
     <main>

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "tsc -b --pretty false",
-    "test": "node --test src/features/zotero/formatters.test.ts",
+    "test": "node --test src/features/zotero/formatters.test.ts src/features/modules/moduleTreeModel.test.ts",
     "tauri": "tauri"
   },
   "dependencies": {

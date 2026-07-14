@@ -28,6 +28,10 @@ pub enum AppError {
     },
     #[error("应用状态暂时不可用：{0}")]
     State(String),
+    #[error("输入无效：{0}")]
+    Validation(String),
+    #[error("未找到：{0}")]
+    NotFound(String),
     #[error("未连接到 Zotero。请确认 Zotero 已启动，并允许其他应用与 Zotero 通信。")]
     ZoteroUnavailable,
     #[error("Zotero 拒绝了本地 API 请求。请检查 Zotero 的本地 API 权限。")]

@@ -4,7 +4,10 @@ mod data_root;
 mod db;
 pub mod error;
 mod logging;
+mod models;
+mod repositories;
 mod search;
+mod services;
 mod state;
 mod zotero;
 
@@ -37,6 +40,19 @@ pub fn run() {
             commands::app::get_app_status,
             commands::app::create_manual_backup,
             commands::app::list_backups,
+            commands::workspace::list_projects,
+            commands::workspace::create_project,
+            commands::workspace::update_project,
+            commands::workspace::archive_project,
+            commands::workspace::delete_project,
+            commands::workspace::list_modules,
+            commands::workspace::create_module,
+            commands::workspace::update_module,
+            commands::workspace::move_module,
+            commands::workspace::delete_module,
+            commands::workspace::get_project_graph,
+            commands::workspace::save_node_positions,
+            commands::workspace::save_graph_view,
             commands::zotero_check_connection,
             commands::zotero_run_probe,
             commands::run_fts5_probe,

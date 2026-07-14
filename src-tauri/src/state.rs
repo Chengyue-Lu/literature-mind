@@ -95,6 +95,21 @@ impl AppState {
         operation(runtime)
     }
 
+    pub fn with_runtime_mut<T>(
+        &self,
+        operation: impl FnOnce(&mut AppRuntime) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|error| AppError::State(error.to_string()))?;
+        let runtime = inner
+            .runtime
+            .as_mut()
+            .ok_or(AppError::DataRootNotConfigured)?;
+        operation(runtime)
+    }
+
     pub fn log_error(&self, message: &str) {
         if let Ok(inner) = self.inner.lock() {
             if let Some(runtime) = &inner.runtime {
