@@ -2,6 +2,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::AppError;
 use crate::models::workspace::{GraphEdge, GraphNode, GraphView, Module, Project, ProjectGraph};
+use crate::repositories::relation_repository;
 
 pub fn list_projects(connection: &Connection) -> Result<Vec<Project>, AppError> {
     let mut statement = connection.prepare(
@@ -234,16 +235,23 @@ pub fn get_project_graph(
          JOIN project_papers pp ON pp.paper_id = ke.paper_id
          WHERE pp.project_id = ?1 AND ke.is_promoted = 1",
     )?;
-    let edges = edge_statement
+    let mut edges = edge_statement
         .query_map(params![project_id], |row| {
             Ok(GraphEdge {
                 id: row.get(0)?,
                 source_ref_id: row.get(1)?,
                 target_ref_id: row.get(2)?,
                 edge_type: row.get(3)?,
+                label: String::new(),
+                relation_class: String::new(),
+                relation_type: String::new(),
+                scope_project_id: None,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
+    edges.extend(relation_repository::list_relation_edges(
+        connection, project_id, false,
+    )?);
     let view = connection
         .query_row(
             "SELECT viewport_x, viewport_y, zoom,

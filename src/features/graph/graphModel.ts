@@ -55,6 +55,11 @@ export function graphElements(graph: ProjectGraph): cytoscape.ElementDefinition[
       source: edge.sourceRefId,
       target: edge.targetRefId,
       edgeType: edge.edgeType,
+      label: edge.label,
+      displayLabel: graph.view.showRelationLabels ? edge.label : "",
+      relationClass: edge.relationClass,
+      relationType: edge.relationType,
+      scopeProjectId: edge.scopeProjectId ?? "",
     },
   }));
   return [...nodes, ...edges];

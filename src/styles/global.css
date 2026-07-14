@@ -122,6 +122,33 @@ footer { display: flex; justify-content: space-between; gap: 18px; margin-top: 3
   .button-row button { flex: 1; }
 }
 
+/* Phase 6 relations */
+.relations-panel { height: 100%; min-height: 460px; display: grid; grid-template-columns: minmax(340px, 1fr) minmax(360px, .9fr); gap: 16px; }
+.relation-list { min-height: 0; overflow: auto; border: 1px solid #30363a; background: #111416; }
+.relation-group h3 { position: sticky; z-index: 2; top: 0; margin: 0; padding: 8px 11px; border-bottom: 1px solid #30363a; color: #91a498; background: #1b2022ed; font-size: 9px; letter-spacing: .1em; }
+.relation-group article { padding: 9px; border-bottom: 1px solid #293034; }
+.relation-summary { width: 100%; display: grid; gap: 4px; padding: 7px; border: 0; color: #cbd0d4; background: transparent; text-align: left; }
+.relation-summary:hover:not(:disabled) { background: #202527; }
+.relation-summary span { color: #91a99a; font-size: 9px; }
+.relation-summary strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.relation-summary small { color: #79838a; font-size: 9px; }
+.relation-group article > div:not(.markdown-preview) { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 7px 7px; }
+.relation-group article > div button { padding: 5px 7px; font-size: 9px; }
+.relation-group article > .markdown-preview { max-height: 120px; margin: 3px 7px 7px; padding: 8px; }
+.relation-editor { min-height: 0; display: grid; grid-template-rows: auto repeat(6, auto) minmax(90px, 1fr) auto; gap: 8px; }
+.relation-editor-heading { display: flex; align-items: center; justify-content: space-between; color: #c6cccf; font-size: 12px; }
+.relation-editor-heading button { padding: 4px 7px; font-size: 9px; }
+.relation-editor input, .relation-editor select, .relation-editor textarea { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid #3b4247; outline: none; color: #d2d7da; background: #101315; font: inherit; }
+.relation-editor textarea { resize: none; line-height: 1.55; }
+.relation-editor input:focus, .relation-editor select:focus, .relation-editor textarea:focus { border-color: #789a82; box-shadow: 0 0 0 2px #42604b55; }
+.relation-form-row { display: grid; grid-template-columns: 1.1fr .8fr 1fr; gap: 6px; }
+
+@media (max-width: 920px) {
+  .relations-panel { grid-template-columns: 1fr; height: auto; }
+  .relation-list { max-height: 330px; }
+  .relation-editor { min-height: 520px; }
+}
+
 @media (max-width: 560px) {
   .hero { flex-direction: column; }
   .phase-badge { align-items: flex-start; }

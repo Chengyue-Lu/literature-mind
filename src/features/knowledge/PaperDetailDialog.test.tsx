@@ -85,7 +85,7 @@ test("renders Markdown and basic math without enabling raw HTML", () => {
 });
 
 test("autosaves local notes after 600 ms and keeps Zotero notes read-only", async () => {
-  render(<PaperDetailDialog paperId="paper-1" onClose={vi.fn()} onGraphChanged={vi.fn()} />);
+  render(<PaperDetailDialog paperId="paper-1" currentProjectId="project-1" onClose={vi.fn()} onGraphChanged={vi.fn()} onNavigateRelation={vi.fn()} />);
 
   await screen.findByRole("heading", { name: "测试文献" });
   fireEvent.click(screen.getByRole("button", { name: "笔记" }));

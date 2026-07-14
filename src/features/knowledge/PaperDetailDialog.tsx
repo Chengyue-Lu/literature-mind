@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import type { KnowledgeEntry, KnowledgeEntryType, Note, PaperInfo } from "../../types/knowledge";
 import { libraryApi } from "../library/libraryApi";
+import { RelationsPanel } from "../relations/RelationsPanel";
 import { toErrorMessage } from "../zotero/probeApi";
 import { knowledgeApi } from "./knowledgeApi";
 import { MarkdownPreview } from "./MarkdownPreview";
 
-type DetailTab = "info" | "knowledge" | "notes" | "relations" | "projects";
+export type DetailTab = "info" | "knowledge" | "notes" | "relations" | "projects";
 type Flush = () => Promise<void>;
 
 const ENTRY_LABELS: Record<KnowledgeEntryType, string> = {
@@ -20,15 +21,18 @@ const ENTRY_LABELS: Record<KnowledgeEntryType, string> = {
 
 interface PaperDetailDialogProps {
   paperId: string;
+  currentProjectId: string | null;
+  initialTab?: DetailTab;
   onClose: () => void;
   onGraphChanged: () => Promise<void>;
+  onNavigateRelation: (paperId: string, external: boolean) => Promise<void>;
 }
 
-export function PaperDetailDialog({ paperId, onClose, onGraphChanged }: PaperDetailDialogProps) {
+export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "info", onClose, onGraphChanged, onNavigateRelation }: PaperDetailDialogProps) {
   const [info, setInfo] = useState<PaperInfo | null>(null);
   const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
-  const [tab, setTab] = useState<DetailTab>("info");
+  const [tab, setTab] = useState<DetailTab>(initialTab);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const flushRef = useRef<Flush>(async () => {});
@@ -103,7 +107,15 @@ export function PaperDetailDialog({ paperId, onClose, onGraphChanged }: PaperDet
               onError={setError}
             />
           ) : null}
-          {!loading && tab === "relations" ? <div className="detail-empty">关系系统将在 Phase 6 接入。</div> : null}
+          {!loading && tab === "relations" ? (
+            <RelationsPanel
+              paperId={paperId}
+              projectId={currentProjectId}
+              onGraphChanged={onGraphChanged}
+              onNavigate={onNavigateRelation}
+              onError={setError}
+            />
+          ) : null}
           {!loading && tab === "projects" ? <div className="detail-empty">项目属性当前可在图谱右侧检查器编辑。</div> : null}
         </div>
       </section>

@@ -56,6 +56,10 @@ pub struct GraphEdge {
     pub source_ref_id: String,
     pub target_ref_id: String,
     pub edge_type: String,
+    pub label: String,
+    pub relation_class: String,
+    pub relation_type: String,
+    pub scope_project_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

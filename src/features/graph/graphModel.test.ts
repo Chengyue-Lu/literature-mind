@@ -59,6 +59,10 @@ test("500 paper nodes build as a preset Cytoscape graph without a continuous lay
       sourceRefId: "project",
       targetRefId: `paper-${index}`,
       edgeType: "membership" as const,
+      label: "",
+      relationClass: "",
+      relationType: "",
+      scopeProjectId: null,
     })),
   };
   const started = performance.now();

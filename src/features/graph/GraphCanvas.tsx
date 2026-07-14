@@ -19,7 +19,10 @@ interface GraphCanvasProps {
   onSaveView: (view: GraphView) => Promise<ProjectGraph>;
   onAutoArrange: () => Promise<ProjectGraph>;
   onRemovePaper: (paperId: string) => Promise<void>;
+  externalExpanded: boolean;
+  onToggleExternal: (expanded: boolean) => Promise<void>;
   onOpenDetails: (paperId: string) => void;
+  onCreateRelation: (paperId: string) => void;
   onOpenPdf: (paperId: string) => Promise<void>;
   onSetHidden: (node: GraphNode, hidden: boolean) => Promise<void>;
 }
@@ -100,6 +103,20 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
     },
   },
   {
+    selector: 'node[nodeType = "external_paper"]',
+    style: {
+      shape: "ellipse",
+      width: 88,
+      height: 88,
+      "background-color": "#25282b",
+      "border-color": "#9c8769",
+      "border-width": 2,
+      "border-style": "dashed",
+      "font-size": 8,
+      "text-max-width": "96px",
+    },
+  },
+  {
     selector: 'node[nodeType = "paper"][hasPdf = 1]',
     style: { "background-color": "#243029" },
   },
@@ -131,6 +148,27 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
       "target-arrow-shape": "none",
     },
   },
+  {
+    selector: 'edge[edgeType = "relation"]',
+    style: {
+      width: 1.8,
+      label: "data(displayLabel)",
+      color: "#adb6bb",
+      "font-size": 8,
+      "text-background-color": "#15191b",
+      "text-background-opacity": 0.9,
+      "text-background-padding": "3px",
+      "line-color": "#8da397",
+      "line-style": "solid",
+      "target-arrow-shape": "triangle",
+      "target-arrow-color": "#8da397",
+      "arrow-scale": 0.7,
+      opacity: 0.86,
+    },
+  },
+  { selector: 'edge[relationClass = "citation"]', style: { "line-color": "#7f9eb0", "target-arrow-color": "#7f9eb0" } },
+  { selector: 'edge[relationClass = "project"]', style: { "line-color": "#ad9368", "target-arrow-color": "#ad9368" } },
+  { selector: 'edge[relationType = "similar_to"], edge[relationType = "compares_with"]', style: { "target-arrow-shape": "none" } },
 ];
 
 export function GraphCanvas(props: GraphCanvasProps) {
@@ -192,7 +230,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
     cy.on("dragfree", "node", (event) => {
       const id = event.target.id();
       const node = graphRef.current.nodes.find((candidate) => candidate.refId === id);
-      if (!node || node.pinned) return;
+      if (!node || node.pinned || node.nodeType === "external_paper") return;
       const position = event.target.position();
       void callbacksRef.current.onSavePosition({
         nodeType: node.nodeType,
@@ -286,7 +324,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         }
       });
     }
-    if (!props.graph.view.showMembershipEdges) cy.edges().style("display", "none");
+    if (!props.graph.view.showMembershipEdges) cy.edges('[edgeType = "membership"]').style("display", "none");
   }, [pdfOnly, showHidden, props.graph]);
 
   useEffect(() => {
@@ -325,7 +363,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <span>{Math.round(props.graph.view.zoom * 100)}%</span>
         <button type="button" title="放大" onClick={() => void setViewport({ zoom: Math.min(3, props.graph.view.zoom + 0.1) })}>+</button>
         <button type="button" onClick={() => void setViewport({ viewportX: 0, viewportY: 0, zoom: 1 })}>居中</button>
-        <button type="button" onClick={() => void autoArrange()}>一次性整理</button>
+        <button type="button" disabled={props.externalExpanded} title={props.externalExpanded ? "关闭外部关联后可整理" : undefined} onClick={() => void autoArrange()}>一次性整理</button>
         <button type="button" disabled={!undoPositions} onClick={() => void undoArrange()}>撤销整理</button>
         <label className="graph-filter">
           <input type="checkbox" checked={pdfOnly} onChange={(event) => setPdfOnly(event.target.checked)} />
@@ -343,16 +381,28 @@ export function GraphCanvas(props: GraphCanvasProps) {
           />
           成员边
         </label>
+        <label className="graph-filter">
+          <input
+            type="checkbox"
+            checked={props.graph.view.showRelationLabels}
+            onChange={(event) => void setViewport({ showRelationLabels: event.target.checked })}
+          />
+          关系标签
+        </label>
+        <label className="graph-filter">
+          <input type="checkbox" checked={props.externalExpanded} onChange={(event) => void props.onToggleExternal(event.target.checked)} />
+          外部关联
+        </label>
       </div>
       <div
         className="cytoscape-viewport"
         ref={containerRef}
         tabIndex={0}
         onKeyDown={(event) => {
-          if (event.key !== "Delete") return;
           const cy = cyRef.current;
           const selected = cy?.nodes(":selected").filter('[nodeType = "paper"]');
-          if (selected?.length === 1) void props.onRemovePaper(selected.first().id());
+          if (event.key === "Delete" && selected?.length === 1) void props.onRemovePaper(selected.first().id());
+          if (event.key.toLowerCase() === "r" && selected?.length === 1) props.onCreateRelation(selected.first().id());
         }}
       />
       {contextMenu ? (
@@ -367,7 +417,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
               <button type="button" onClick={() => void props.onSetHidden(contextMenu.node, !contextMenu.node.hidden).then(() => setContextMenu(null))}>
                 {contextMenu.node.hidden ? "取消隐藏" : "隐藏节点"}
               </button>
-              <button type="button" disabled>创建关系（Phase 6）</button>
+              <button type="button" onClick={() => { props.onCreateRelation(contextMenu.node.refId); setContextMenu(null); }}>创建关系</button>
               <button type="button" disabled>刷新 Zotero（Phase 8）</button>
               <button className="danger" type="button" onClick={() => void props.onRemovePaper(contextMenu.node.refId)}>从项目移除</button>
             </>

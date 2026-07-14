@@ -1,6 +1,7 @@
 pub mod app;
 pub mod knowledge;
 pub mod library;
+pub mod relation;
 pub mod workspace;
 
 use crate::search::{run_fts5_probe_impl, FtsProbeResult};

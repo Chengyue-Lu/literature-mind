@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 
 import type { AppStatus } from "../../types/app";
 import type { ImportedPaper } from "../../types/library";
+import type { DetailTab } from "../knowledge/PaperDetailDialog";
 import type {
   GraphNode,
   Project,
@@ -12,6 +13,7 @@ import { GraphCanvas } from "../graph/GraphCanvas";
 import { ZoteroSearchDialog } from "../library/ZoteroSearchDialog";
 import { libraryApi } from "../library/libraryApi";
 import { ModuleTree } from "../modules/ModuleTree";
+import { relationApi } from "../relations/relationApi";
 import { workspaceApi } from "./workspaceApi";
 import {
   WorkspaceEditor,
@@ -34,8 +36,13 @@ const PaperDetailDialog = lazy(() =>
 );
 
 interface Selection {
-  type: "project" | "module" | "paper" | "knowledge";
+  type: "project" | "module" | "paper" | "knowledge" | "external_paper";
   id: string;
+}
+
+interface PaperDetailTarget {
+  paperId: string;
+  initialTab: DetailTab;
 }
 
 export function Workspace({
@@ -55,7 +62,8 @@ export function Workspace({
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [detailPaperId, setDetailPaperId] = useState<string | null>(null);
+  const [detailTarget, setDetailTarget] = useState<PaperDetailTarget | null>(null);
+  const [externalExpanded, setExternalExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -84,6 +92,12 @@ export function Workspace({
         : null,
     [graph, selection],
   );
+  const selectedExternal = useMemo(
+    () => selection?.type === "external_paper"
+      ? graph?.nodes.find((node) => node.nodeType === "external_paper" && node.refId === selection.id) ?? null
+      : null,
+    [graph, selection],
+  );
 
   const refreshProjects = useCallback(async (preferredId?: string) => {
     const loaded = await workspaceApi.listProjects();
@@ -106,7 +120,9 @@ export function Workspace({
     }
     const [loadedModules, loadedGraph] = await Promise.all([
       workspaceApi.listModules(currentProjectId),
-      workspaceApi.getProjectGraph(currentProjectId),
+      externalExpanded
+        ? relationApi.getExpandedGraph(currentProjectId)
+        : workspaceApi.getProjectGraph(currentProjectId),
     ]);
     setModules(loadedModules);
     setGraph(loadedGraph);
@@ -119,7 +135,7 @@ export function Workspace({
       }
       return current ?? { type: "project", id: currentProjectId };
     });
-  }, [currentProjectId]);
+  }, [currentProjectId, externalExpanded]);
 
   useEffect(() => {
     void refreshProjects().catch((reason: unknown) => setError(String(reason)));
@@ -251,6 +267,7 @@ export function Workspace({
           onChange={(event) => {
             setCurrentProjectId(event.target.value || null);
             setSelection(null);
+            setExternalExpanded(false);
             setSettingsOpen(false);
           }}
         >
@@ -380,8 +397,9 @@ export function Workspace({
                   const saved = await workspaceApi.saveNodePositions(graph.projectId, [
                     position,
                   ]);
-                  setGraph(saved);
-                  return saved;
+                  const displayed = externalExpanded ? await relationApi.getExpandedGraph(graph.projectId) : saved;
+                  setGraph(displayed);
+                  return displayed;
                 } catch (reason) {
                   setError(String(reason));
                   return graph;
@@ -389,14 +407,16 @@ export function Workspace({
               }}
               onSavePositions={async (positions) => {
                 const saved = await workspaceApi.saveNodePositions(graph.projectId, positions);
-                setGraph(saved);
-                return saved;
+                const displayed = externalExpanded ? await relationApi.getExpandedGraph(graph.projectId) : saved;
+                setGraph(displayed);
+                return displayed;
               }}
               onSaveView={async (view) => {
                 try {
                   const saved = await workspaceApi.saveGraphView(graph.projectId, view);
-                  setGraph(saved);
-                  return saved;
+                  const displayed = externalExpanded ? await relationApi.getExpandedGraph(graph.projectId) : saved;
+                  setGraph(displayed);
+                  return displayed;
                 } catch (reason) {
                   setError(String(reason));
                   return graph;
@@ -414,7 +434,18 @@ export function Workspace({
                 await refreshProjects(graph.projectId);
                 await refreshCurrentWorkspace();
               }}
-              onOpenDetails={setDetailPaperId}
+              externalExpanded={externalExpanded}
+              onToggleExternal={async (expanded) => {
+                setExternalExpanded(expanded);
+                setGraph(expanded
+                  ? await relationApi.getExpandedGraph(graph.projectId)
+                  : await workspaceApi.getProjectGraph(graph.projectId));
+                if (!expanded && selection?.type === "external_paper") {
+                  setSelection({ type: "project", id: graph.projectId });
+                }
+              }}
+              onOpenDetails={(paperId) => setDetailTarget({ paperId, initialTab: "info" })}
+              onCreateRelation={(paperId) => setDetailTarget({ paperId, initialTab: "relations" })}
               onOpenPdf={async (paperId) => {
                 try {
                   const attachments = await libraryApi.listAttachments(paperId);
@@ -426,7 +457,8 @@ export function Workspace({
                 }
               }}
               onSetHidden={async (node, hidden) => {
-                setGraph(await workspaceApi.setNodeHidden(graph.projectId, node.nodeType, node.refId, hidden));
+                const saved = await workspaceApi.setNodeHidden(graph.projectId, node.nodeType, node.refId, hidden);
+                setGraph(externalExpanded ? await relationApi.getExpandedGraph(graph.projectId) : saved);
               }}
             />
           ) : (
@@ -462,6 +494,14 @@ export function Workspace({
                 打开只读 Zotero 技术探针
               </button>
             </div>
+          ) : selectedExternal ? (
+            <div className="inspector-content">
+              <span className="eyebrow">External relation</span>
+              <h2>{selectedExternal.label}</h2>
+              <p>这是临时展开的外部关联节点，不是当前项目成员。</p>
+              <button type="button" onClick={() => setDetailTarget({ paperId: selectedExternal.refId, initialTab: "relations" })}>打开关系详情</button>
+              {currentProjectId ? <button type="button" onClick={() => void relationApi.addPaperToProject(currentProjectId, selectedExternal.refId).then(async (loaded) => { setExternalExpanded(false); setGraph(loaded); setSelection({ type: "paper", id: selectedExternal.refId }); await refreshProjects(currentProjectId); }).catch((reason) => setError(String(reason)))}>加入当前项目</button> : null}
+            </div>
           ) : selectedKnowledge ? (
             <div className="inspector-content">
               <span className="eyebrow">Promoted knowledge</span>
@@ -470,7 +510,7 @@ export function Workspace({
               <button
                 type="button"
                 disabled={!selectedKnowledge.parentRefId}
-                onClick={() => selectedKnowledge.parentRefId && setDetailPaperId(selectedKnowledge.parentRefId)}
+                onClick={() => selectedKnowledge.parentRefId && setDetailTarget({ paperId: selectedKnowledge.parentRefId, initialTab: "knowledge" })}
               >
                 打开所属文献详情
               </button>
@@ -493,7 +533,8 @@ export function Workspace({
                 <span>重要度</span>
                 <select value={selectedPaper.importance ?? 3} onChange={async (event) => {
                   if (!currentProjectId) return;
-                  setGraph(await libraryApi.updateVisualAttributes(currentProjectId, selectedPaper.refId, Number(event.target.value), selectedPaper.readingLevel ?? 0));
+                  const saved = await libraryApi.updateVisualAttributes(currentProjectId, selectedPaper.refId, Number(event.target.value), selectedPaper.readingLevel ?? 0);
+                  setGraph(externalExpanded ? await relationApi.getExpandedGraph(currentProjectId) : saved);
                 }}>
                   {[1,2,3,4,5].map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
@@ -502,7 +543,8 @@ export function Workspace({
                 <span>阅读等级</span>
                 <select value={selectedPaper.readingLevel ?? 0} onChange={async (event) => {
                   if (!currentProjectId) return;
-                  setGraph(await libraryApi.updateVisualAttributes(currentProjectId, selectedPaper.refId, selectedPaper.importance ?? 3, Number(event.target.value)));
+                  const saved = await libraryApi.updateVisualAttributes(currentProjectId, selectedPaper.refId, selectedPaper.importance ?? 3, Number(event.target.value));
+                  setGraph(externalExpanded ? await relationApi.getExpandedGraph(currentProjectId) : saved);
                 }}>
                   {[0,1,2,3,4].map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
@@ -519,14 +561,15 @@ export function Workspace({
                         const next = event.target.checked
                           ? [...selectedPaper.moduleIds, module.id]
                           : selectedPaper.moduleIds.filter((id) => id !== module.id);
-                        setGraph(await libraryApi.movePaperToModules(currentProjectId, selectedPaper.refId, next));
+                        const saved = await libraryApi.movePaperToModules(currentProjectId, selectedPaper.refId, next);
+                        setGraph(externalExpanded ? await relationApi.getExpandedGraph(currentProjectId) : saved);
                       }}
                     />
                     <span>{module.name}</span>
                   </label>
                 )) : <span className="muted">当前项目没有模块</span>}
               </fieldset>
-              <button type="button" onClick={() => setDetailPaperId(selectedPaper.refId)}>
+              <button type="button" onClick={() => setDetailTarget({ paperId: selectedPaper.refId, initialTab: "info" })}>
                 打开文献详情
               </button>
             </div>
@@ -649,12 +692,24 @@ export function Workspace({
         />
       ) : null}
 
-      {detailPaperId ? (
+      {detailTarget ? (
         <Suspense fallback={<div className="modal-backdrop"><div className="detail-empty">正在打开文献详情…</div></div>}>
           <PaperDetailDialog
-            paperId={detailPaperId}
-            onClose={() => setDetailPaperId(null)}
+            paperId={detailTarget.paperId}
+            currentProjectId={currentProjectId}
+            initialTab={detailTarget.initialTab}
+            onClose={() => setDetailTarget(null)}
             onGraphChanged={refreshCurrentWorkspace}
+            onNavigateRelation={async (paperId, external) => {
+              setDetailTarget(null);
+              if (external && currentProjectId) {
+                setExternalExpanded(true);
+                setGraph(await relationApi.getExpandedGraph(currentProjectId));
+                setSelection({ type: "external_paper", id: paperId });
+              } else {
+                setSelection({ type: "paper", id: paperId });
+              }
+            }}
           />
         </Suspense>
       ) : null}

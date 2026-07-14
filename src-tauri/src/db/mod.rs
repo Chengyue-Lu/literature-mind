@@ -9,12 +9,19 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::error::AppError;
 
-const LATEST_SCHEMA_VERSION: u32 = 1;
-const MIGRATIONS: &[(u32, &str, &str)] = &[(
-    1,
-    "initial_schema",
-    include_str!("../../migrations/0001_initial.sql"),
-)];
+const LATEST_SCHEMA_VERSION: u32 = 2;
+const MIGRATIONS: &[(u32, &str, &str)] = &[
+    (
+        1,
+        "initial_schema",
+        include_str!("../../migrations/0001_initial.sql"),
+    ),
+    (
+        2,
+        "relation_details",
+        include_str!("../../migrations/0002_relation_details.sql"),
+    ),
+];
 
 pub struct DatabaseRuntime {
     pub connection: Connection,
@@ -197,7 +204,7 @@ mod tests {
     fn initializes_full_schema_pragmas_and_daily_backup() {
         let (selected, paths) = test_paths("schema");
         let runtime = initialize_database(&paths).expect("database should initialize");
-        assert_eq!(runtime.schema_version, 1);
+        assert_eq!(runtime.schema_version, 2);
         assert!(!runtime.instance_uuid.is_empty());
         let journal: String = runtime
             .connection
@@ -304,6 +311,43 @@ mod tests {
         assert_eq!(marker, "preserve-me");
         drop(backup);
         fs::remove_dir_all(selected).expect("test migration should clean");
+    }
+
+    #[test]
+    fn migrates_v1_relations_with_verified_backup_and_default_details() {
+        let (selected, paths) = test_paths("migration-v2");
+        let legacy = Connection::open(&paths.database).expect("v1 database should open");
+        legacy
+            .execute_batch(include_str!("../../migrations/0001_initial.sql"))
+            .expect("v1 schema should create");
+        legacy.execute_batch(
+            "INSERT INTO app_meta(key, value) VALUES ('schema_version', '1');
+             INSERT INTO migration_history(version, name, applied_at)
+             VALUES (1, 'initial_schema', '2026-07-15T00:00:00Z');
+             INSERT INTO papers(id, zotero_item_key, item_type, title, imported_at, refreshed_at)
+             VALUES ('paper-1', 'MIGRATE1', 'journalArticle', '甲', 'now', 'now'),
+                    ('paper-2', 'MIGRATE2', 'journalArticle', '乙', 'now', 'now');
+             INSERT INTO paper_relations(
+               id, relation_class, relation_type, source_paper_id, target_paper_id,
+               description_md, created_at, updated_at
+             ) VALUES ('relation-1', 'citation', 'cites', 'paper-1', 'paper-2', '', 'now', 'now');",
+        ).expect("v1 data should insert");
+        drop(legacy);
+
+        let runtime = initialize_database(&paths).expect("v2 migration should succeed");
+        assert_eq!(runtime.schema_version, 2);
+        let details: (String, String) = runtime.connection.query_row(
+            "SELECT evidence_location, custom_label FROM paper_relations WHERE id = 'relation-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).expect("new relation columns should read");
+        assert_eq!(details, (String::new(), String::new()));
+        assert!(fs::read_dir(&paths.backups_auto)
+            .expect("backup directory should list")
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().starts_with("migration-pre-v1-")));
+        drop(runtime);
+        fs::remove_dir_all(selected).expect("migration test should clean");
     }
 
     #[test]

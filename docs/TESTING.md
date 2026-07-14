@@ -88,3 +88,11 @@ Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra
 - TypeScript strict 与 Vite 生产构建通过；文献详情及 Markdown/KaTeX 按需拆分，不进入约 224.76 kB 的主入口脚本。
 - `pnpm tauri build --no-bundle` Windows release 构建通过。
 - 依赖仅安装在 LiteratureMind 自身目录，未安装或升级全局 Node、pnpm、Rust 或系统组件。
+
+## Phase 6 增量验证
+
+- schema version 升至 2；v1 → v2 测试确认迁移前备份、旧关系保留和新增字段默认值。
+- Rust 测试总数增至 39，全部通过；严格 Clippy 零警告。
+- 人工关系集成测试覆盖类别/类型、全局/项目作用域、重复阻止、项目图谱隔离、临时外部节点、显式加入项目和删除关系不删除文献。
+- Vitest：6 个文件、9 个测试通过；关系表单交互测试验证显式目标、方向和类型 payload。
+- TypeScript strict 与 Vite 生产构建通过；主入口约 228.63 kB / gzip 71.19 kB。
