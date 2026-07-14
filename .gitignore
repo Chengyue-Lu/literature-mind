@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+src-tauri/target/
+*.log
+.DS_Store
+Thumbs.db
+literaturemind.root.json
+fixtures/zotero/private/
+
