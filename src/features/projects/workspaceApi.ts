@@ -55,4 +55,6 @@ export const workspaceApi = {
     invoke<ProjectGraph>("save_graph_view", { projectId, view }),
   autoArrangeGraph: (projectId: string) =>
     invoke<ProjectGraph>("auto_arrange_graph", { projectId }),
+  setNodeHidden: (projectId: string, nodeType: string, refId: string, hidden: boolean) =>
+    invoke<ProjectGraph>("set_graph_node_hidden", { projectId, nodeType, refId, hidden }),
 };

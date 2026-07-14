@@ -43,6 +43,7 @@ pub struct GraphNode {
     pub importance: Option<i64>,
     pub reading_level: Option<i64>,
     pub color_keys: Vec<String>,
+    pub module_ids: Vec<String>,
     pub source_state: Option<String>,
     pub has_pdf: bool,
     pub in_multiple_projects: bool,

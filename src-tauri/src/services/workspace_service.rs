@@ -327,6 +327,31 @@ pub fn auto_arrange_graph(
     save_node_positions(connection, paths, project_id, positions)
 }
 
+pub fn set_node_hidden(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    project_id: String,
+    node_type: String,
+    ref_id: String,
+    hidden: bool,
+) -> Result<ProjectGraph, AppError> {
+    if !matches!(node_type.as_str(), "module" | "paper") {
+        return Err(AppError::Validation("项目根节点不能隐藏".to_string()));
+    }
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::update_node_hidden(
+        &transaction,
+        &project_id,
+        &node_type,
+        &ref_id,
+        hidden,
+        &now_utc(),
+    )?;
+    transaction.commit()?;
+    repository::get_project_graph(connection, &project_id)
+}
+
 pub fn save_graph_view(
     connection: &mut Connection,
     paths: &DataPaths,

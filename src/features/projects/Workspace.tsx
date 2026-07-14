@@ -265,6 +265,7 @@ export function Workspace({
           本地搜索
         </button>
         <div className="topbar-spacer" />
+        <span className="autosave-state">已自动保存</span>
         <button
           className={zoteroConnected ? "connection-pill is-connected" : "connection-pill"}
           type="button"
@@ -411,6 +412,9 @@ export function Workspace({
                   setError(String(reason));
                 }
               }}
+              onSetHidden={async (node, hidden) => {
+                setGraph(await workspaceApi.setNodeHidden(graph.projectId, node.nodeType, node.refId, hidden));
+              }}
             />
           ) : (
             <div className="workspace-welcome">
@@ -477,6 +481,25 @@ export function Workspace({
                   {[0,1,2,3,4].map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
               </label>
+              <fieldset className="inspector-modules">
+                <legend>所属模块</legend>
+                {modules.length ? modules.map((module) => (
+                  <label key={module.id}>
+                    <input
+                      type="checkbox"
+                      checked={selectedPaper.moduleIds.includes(module.id)}
+                      onChange={async (event) => {
+                        if (!currentProjectId) return;
+                        const next = event.target.checked
+                          ? [...selectedPaper.moduleIds, module.id]
+                          : selectedPaper.moduleIds.filter((id) => id !== module.id);
+                        setGraph(await libraryApi.movePaperToModules(currentProjectId, selectedPaper.refId, next));
+                      }}
+                    />
+                    <span>{module.name}</span>
+                  </label>
+                )) : <span className="muted">当前项目没有模块</span>}
+              </fieldset>
             </div>
           ) : selectedModule ? (
             <div className="inspector-content">

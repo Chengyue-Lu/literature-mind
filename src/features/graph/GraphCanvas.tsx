@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 
+import cytoscape from "cytoscape";
+
 import type {
   GraphNode,
   GraphView,
   NodePositionInput,
   ProjectGraph,
 } from "../../types/workspace";
+import { graphElements } from "./graphModel";
 
 interface GraphCanvasProps {
   graph: ProjectGraph;
@@ -17,255 +20,351 @@ interface GraphCanvasProps {
   onAutoArrange: () => Promise<ProjectGraph>;
   onRemovePaper: (paperId: string) => Promise<void>;
   onOpenPdf: (paperId: string) => Promise<void>;
+  onSetHidden: (node: GraphNode, hidden: boolean) => Promise<void>;
 }
 
-interface DragState {
-  pointerId: number;
-  refId: string;
-  startClientX: number;
-  startClientY: number;
-  startX: number;
-  startY: number;
-  currentX: number;
-  currentY: number;
+interface ContextMenuState {
+  node: GraphNode;
+  x: number;
+  y: number;
 }
 
-const WIDTH = 1000;
-const HEIGHT = 700;
+const cytoscapeStyle: cytoscape.StylesheetJson = [
+  {
+    selector: "node",
+    style: {
+      label: "data(displayLabel)",
+      color: "#d5dadd",
+      "font-family": "Segoe UI, Microsoft YaHei UI, sans-serif",
+      "font-size": 10,
+      "text-wrap": "wrap",
+      "text-max-width": "150px",
+      "text-valign": "center",
+      "text-halign": "center",
+      "background-color": "#252b2e",
+      "border-color": "#69737a",
+      "border-width": 1,
+      "overlay-opacity": 0,
+    },
+  },
+  {
+    selector: 'node[nodeType = "project"]',
+    style: {
+      shape: "round-rectangle",
+      width: 170,
+      height: 72,
+      "background-color": "#203026",
+      "border-color": "#80a28a",
+      "font-size": 13,
+      "font-weight": 600,
+    },
+  },
+  {
+    selector: 'node[nodeType = "module"]',
+    style: {
+      shape: "round-rectangle",
+      width: 126,
+      height: 54,
+      "background-color": "data(color)",
+      "background-opacity": 0.24,
+      "border-color": "data(color)",
+      "border-width": 2,
+    },
+  },
+  {
+    selector: 'node[nodeType = "paper"]',
+    style: {
+      shape: "ellipse",
+      width: "data(size)",
+      height: "data(size)",
+      "background-color": "#22282b",
+      "border-color": "data(color)",
+      "border-width": "data(borderWidth)",
+      "font-size": 9,
+      "text-max-width": "112px",
+    },
+  },
+  {
+    selector: 'node[nodeType = "paper"][hasPdf = 1]',
+    style: { "background-color": "#243029" },
+  },
+  {
+    selector: 'node[nodeType = "paper"][inMultipleProjects = 1]',
+    style: { "border-style": "double" },
+  },
+  {
+    selector: 'node[nodeType = "paper"][sourceMissing = 1]',
+    style: { "border-color": "#d48d84", "border-style": "dashed", opacity: 0.72 },
+  },
+  {
+    selector: "node:selected",
+    style: {
+      "overlay-color": "#a9d0b3",
+      "overlay-opacity": 0.14,
+      "overlay-padding": 7,
+      "border-color": "#c4e0cb",
+    },
+  },
+  {
+    selector: "edge",
+    style: {
+      width: 1,
+      "line-color": "#627068",
+      "line-style": "dashed",
+      opacity: 0.58,
+      "curve-style": "bezier",
+      "target-arrow-shape": "none",
+    },
+  },
+];
 
-export function GraphCanvas({
-  graph,
-  selectedRefId,
-  onSelect,
-  onSavePosition,
-  onSavePositions,
-  onSaveView,
-  onAutoArrange,
-  onRemovePaper,
-  onOpenPdf,
-}: GraphCanvasProps) {
-  const [displayGraph, setDisplayGraph] = useState(graph);
-  const dragRef = useRef<DragState | null>(null);
-  const viewportRef = useRef<HTMLDivElement | null>(null);
+export function GraphCanvas(props: GraphCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const cyRef = useRef<cytoscape.Core | null>(null);
+  const graphRef = useRef(props.graph);
+  const callbacksRef = useRef(props);
+  const suppressViewSaveRef = useRef(false);
+  const viewTimerRef = useRef<number | null>(null);
+  const lastTapRef = useRef<{ id: string; at: number } | null>(null);
   const [pdfOnly, setPdfOnly] = useState(false);
-  const [contextNode, setContextNode] = useState<GraphNode | null>(null);
-  const [contextPoint, setContextPoint] = useState({ x: 0, y: 0 });
+  const [showHidden, setShowHidden] = useState(false);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [undoPositions, setUndoPositions] = useState<NodePositionInput[] | null>(null);
 
-  useEffect(() => setDisplayGraph(graph), [graph]);
+  graphRef.current = props.graph;
+  callbacksRef.current = props;
 
-  const screenPoint = (node: GraphNode) => ({
-    x: WIDTH / 2 + displayGraph.view.viewportX + node.x * displayGraph.view.zoom,
-    y: HEIGHT / 2 + displayGraph.view.viewportY + node.y * displayGraph.view.zoom,
-  });
-
-  const beginDrag = (event: React.PointerEvent<HTMLButtonElement>, node: GraphNode) => {
-    if (node.pinned) {
-      onSelect(node);
+  useEffect(() => {
+    if (!containerRef.current) {
       return;
     }
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = {
-      pointerId: event.pointerId,
-      refId: node.refId,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      startX: node.x,
-      startY: node.y,
-      currentX: node.x,
-      currentY: node.y,
-    };
-    onSelect(node);
-  };
-
-  const moveDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) {
-      return;
-    }
-    const x =
-      drag.startX +
-      (event.clientX - drag.startClientX) / displayGraph.view.zoom;
-    const y =
-      drag.startY +
-      (event.clientY - drag.startClientY) / displayGraph.view.zoom;
-    drag.currentX = x;
-    drag.currentY = y;
-    setDisplayGraph((current) => ({
-      ...current,
-      nodes: current.nodes.map((node) =>
-        node.refId === drag.refId ? { ...node, x, y } : node,
-      ),
-    }));
-  };
-
-  const endDrag = async (event: React.PointerEvent<HTMLButtonElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) {
-      return;
-    }
-    dragRef.current = null;
-    event.currentTarget.releasePointerCapture(event.pointerId);
-    const node = displayGraph.nodes.find((candidate) => candidate.refId === drag.refId);
-    if (!node) {
-      return;
-    }
-    const saved = await onSavePosition({
-      nodeType: node.nodeType,
-      refId: node.refId,
-      x: drag.currentX,
-      y: drag.currentY,
+    const cy = cytoscape({
+      container: containerRef.current,
+      elements: graphElements(graphRef.current),
+      style: cytoscapeStyle,
+      layout: { name: "preset", fit: false },
+      zoom: graphRef.current.view.zoom,
+      pan: {
+        x: graphRef.current.view.viewportX,
+        y: graphRef.current.view.viewportY,
+      },
+      minZoom: 0.2,
+      maxZoom: 3,
+      wheelSensitivity: 0.18,
+      boxSelectionEnabled: true,
+      selectionType: "additive",
+      autoungrabify: false,
+      autounselectify: false,
     });
-    setDisplayGraph(saved);
-  };
+    cyRef.current = cy;
 
-  const changeView = async (patch: Partial<GraphView>) => {
-    const view = { ...displayGraph.view, ...patch };
-    setDisplayGraph((current) => ({ ...current, view }));
-    const saved = await onSaveView(view);
-    setDisplayGraph(saved);
-  };
+    cy.on("tap", "node", (event) => {
+      const id = event.target.id();
+      const node = graphRef.current.nodes.find((candidate) => candidate.refId === id);
+      if (!node) return;
+      callbacksRef.current.onSelect(node);
+      const now = performance.now();
+      const previousTap = lastTapRef.current;
+      if (node.nodeType === "paper" && previousTap && previousTap.id === id && now - previousTap.at < 320) {
+        void callbacksRef.current.onOpenPdf(id);
+      }
+      lastTapRef.current = { id, at: now };
+      setContextMenu(null);
+    });
+    cy.on("tap", (event) => {
+      if (event.target === cy) setContextMenu(null);
+    });
+    cy.on("dragfree", "node", (event) => {
+      const id = event.target.id();
+      const node = graphRef.current.nodes.find((candidate) => candidate.refId === id);
+      if (!node || node.pinned) return;
+      const position = event.target.position();
+      void callbacksRef.current.onSavePosition({
+        nodeType: node.nodeType,
+        refId: node.refId,
+        x: position.x,
+        y: position.y,
+      });
+    });
+    cy.on("cxttap", "node", (event) => {
+      const id = event.target.id();
+      const node = graphRef.current.nodes.find((candidate) => candidate.refId === id);
+      if (!node) return;
+      callbacksRef.current.onSelect(node);
+      setContextMenu({
+        node,
+        x: event.renderedPosition.x,
+        y: event.renderedPosition.y,
+      });
+    });
+    const scheduleViewSave = () => {
+      if (suppressViewSaveRef.current) return;
+      if (viewTimerRef.current !== null) window.clearTimeout(viewTimerRef.current);
+      viewTimerRef.current = window.setTimeout(() => {
+        const active = cyRef.current;
+        if (!active) return;
+        const pan = active.pan();
+        void callbacksRef.current.onSaveView({
+          ...graphRef.current.view,
+          viewportX: pan.x,
+          viewportY: pan.y,
+          zoom: active.zoom(),
+        });
+      }, 280);
+    };
+    const updateZoomLabels = () => {
+      const compact = cy.zoom() < 0.58;
+      cy.nodes('[nodeType = "paper"]').forEach((node) => {
+        node.data("displayLabel", node.data(compact ? "compactLabel" : "fullLabel"));
+      });
+    };
+    updateZoomLabels();
+    cy.on("zoom", updateZoomLabels);
+    cy.on("pan zoom", scheduleViewSave);
 
-  const visibleNodes = displayGraph.nodes.filter(
-    (node) => !node.hidden && (!pdfOnly || node.nodeType !== "paper" || node.hasPdf),
-  );
-  const visibleIds = new Set(visibleNodes.map((node) => node.refId));
+    const observer = new ResizeObserver(() => cy.resize());
+    observer.observe(containerRef.current);
+    return () => {
+      observer.disconnect();
+      if (viewTimerRef.current !== null) window.clearTimeout(viewTimerRef.current);
+      cy.destroy();
+      cyRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    suppressViewSaveRef.current = true;
+    cy.batch(() => {
+      cy.elements().remove();
+      cy.add(graphElements(props.graph));
+      cy.zoom(props.graph.view.zoom);
+      cy.pan({ x: props.graph.view.viewportX, y: props.graph.view.viewportY });
+      const compact = props.graph.view.zoom < 0.58;
+      cy.nodes('[nodeType = "paper"]').forEach((node) => {
+        node.data("displayLabel", node.data(compact ? "compactLabel" : "fullLabel"));
+      });
+    });
+    window.requestAnimationFrame(() => {
+      suppressViewSaveRef.current = false;
+    });
+  }, [props.graph]);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.elements().style("display", "element");
+    if (pdfOnly) {
+      cy.nodes().forEach((node) => {
+        if (node.data("nodeType") === "paper" && node.data("hasPdf") !== 1) {
+          node.style("display", "none");
+          node.connectedEdges().style("display", "none");
+        }
+      });
+    }
+    if (!showHidden) {
+      cy.nodes().forEach((node) => {
+        if (node.data("hidden") === 1) {
+          node.style("display", "none");
+          node.connectedEdges().style("display", "none");
+        }
+      });
+    }
+    if (!props.graph.view.showMembershipEdges) cy.edges().style("display", "none");
+  }, [pdfOnly, showHidden, props.graph]);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy || !props.selectedRefId) return;
+    const node = cy.getElementById(props.selectedRefId);
+    if (!node.length) return;
+    cy.$(":selected").unselect();
+    node.select();
+    cy.animate({ center: { eles: node }, duration: 150 });
+  }, [props.selectedRefId]);
 
   const autoArrange = async () => {
     setUndoPositions(
-      displayGraph.nodes
+      props.graph.nodes
         .filter((node) => node.nodeType !== "project")
         .map((node) => ({ nodeType: node.nodeType, refId: node.refId, x: node.x, y: node.y })),
     );
-    setDisplayGraph(await onAutoArrange());
+    await props.onAutoArrange();
   };
 
   const undoArrange = async () => {
-    if (!undoPositions) {
-      return;
-    }
-    setDisplayGraph(await onSavePositions(undoPositions));
+    if (!undoPositions) return;
+    await props.onSavePositions(undoPositions);
     setUndoPositions(null);
   };
 
+  const setViewport = async (patch: Partial<GraphView>) => {
+    await props.onSaveView({ ...props.graph.view, ...patch });
+  };
+
   return (
-    <section className="graph-stage" aria-label="项目图谱">
+    <section className="graph-stage" aria-label="项目文献图谱">
       <div className="graph-controls">
-        <button
-          type="button"
-          title="缩小"
-          onClick={() =>
-            void changeView({ zoom: Math.max(0.2, displayGraph.view.zoom - 0.1) })
-          }
-        >
-          −
-        </button>
-        <span>{Math.round(displayGraph.view.zoom * 100)}%</span>
-        <button
-          type="button"
-          title="放大"
-          onClick={() =>
-            void changeView({ zoom: Math.min(3, displayGraph.view.zoom + 0.1) })
-          }
-        >
-          +
-        </button>
-        <button
-          type="button"
-          title="居中"
-          onClick={() => void changeView({ viewportX: 0, viewportY: 0, zoom: 1 })}
-        >
-          居中
-        </button>
+        <button type="button" title="缩小" onClick={() => void setViewport({ zoom: Math.max(0.2, props.graph.view.zoom - 0.1) })}>−</button>
+        <span>{Math.round(props.graph.view.zoom * 100)}%</span>
+        <button type="button" title="放大" onClick={() => void setViewport({ zoom: Math.min(3, props.graph.view.zoom + 0.1) })}>+</button>
+        <button type="button" onClick={() => void setViewport({ viewportX: 0, viewportY: 0, zoom: 1 })}>居中</button>
         <button type="button" onClick={() => void autoArrange()}>一次性整理</button>
         <button type="button" disabled={!undoPositions} onClick={() => void undoArrange()}>撤销整理</button>
         <label className="graph-filter">
           <input type="checkbox" checked={pdfOnly} onChange={(event) => setPdfOnly(event.target.checked)} />
           仅 PDF
         </label>
+        <label className="graph-filter">
+          <input type="checkbox" checked={showHidden} onChange={(event) => setShowHidden(event.target.checked)} />
+          显示隐藏
+        </label>
+        <label className="graph-filter">
+          <input
+            type="checkbox"
+            checked={props.graph.view.showMembershipEdges}
+            onChange={(event) => void setViewport({ showMembershipEdges: event.target.checked })}
+          />
+          成员边
+        </label>
       </div>
-
-      <div className="graph-viewport" ref={viewportRef} onClick={() => setContextNode(null)}>
-        {displayGraph.view.showMembershipEdges ? (
-          <svg className="graph-edges" viewBox={"0 0 " + WIDTH + " " + HEIGHT}>
-            {displayGraph.edges.map((edge) => {
-                const sourceNode = displayGraph.nodes.find((node) => node.refId === edge.sourceRefId);
-                const targetNode = displayGraph.nodes.find((node) => node.refId === edge.targetRefId);
-                if (!sourceNode || !targetNode || !visibleIds.has(sourceNode.refId) || !visibleIds.has(targetNode.refId)) {
-                  return null;
-                }
-                const source = screenPoint(sourceNode);
-                const target = screenPoint(targetNode);
-                return (
-                  <line
-                    key={edge.id}
-                    x1={source.x}
-                    y1={source.y}
-                    x2={target.x}
-                    y2={target.y}
-                  />
-                );
-              })}
-          </svg>
-        ) : null}
-
-        {visibleNodes.map((node) => {
-          const point = screenPoint(node);
-          const className =
-            "graph-node " +
-            (node.nodeType === "project" ? "is-project " : node.nodeType === "module" ? "is-module " : "is-paper ") +
-            (node.importance ? `importance-${node.importance} ` : "") +
-            (node.readingLevel ? `reading-${node.readingLevel} ` : "") +
-            (selectedRefId === node.refId ? "is-selected" : "");
-          return (
-            <button
-              className={className}
-              type="button"
-              key={node.nodeType + ":" + node.refId}
-              style={{ left: point.x, top: point.y }}
-              onClick={() => onSelect(node)}
-              onPointerDown={(event) => beginDrag(event, node)}
-              onPointerMove={moveDrag}
-              onPointerUp={(event) => void endDrag(event)}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                const rect = viewportRef.current?.getBoundingClientRect();
-                setContextPoint({ x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) });
-                setContextNode(node);
-                onSelect(node);
-              }}
-            >
-              <span>{node.nodeType.toUpperCase()}</span>
-              <strong>{node.label}</strong>
-              {node.nodeType === "paper" ? (
-                <small>{node.hasPdf ? "PDF " : ""}{node.inMultipleProjects ? "MULTI " : ""}L{node.readingLevel ?? 0}</small>
-              ) : null}
-            </button>
-          );
-        })}
-
-        {displayGraph.nodes.length === 1 ? (
-          <div className="graph-empty-hint">
-            <strong>图谱准备就绪</strong>
-            <span>从左侧创建研究模块，它们会以静态节点出现。</span>
-          </div>
-        ) : null}
-
-        {contextNode ? (
-          <div className="graph-context-menu" style={{ left: contextPoint.x, top: contextPoint.y }} onClick={(event) => event.stopPropagation()}>
-            <strong>{contextNode.label}</strong>
-            {contextNode.nodeType === "paper" ? (
-              <>
-                <button type="button" disabled={!contextNode.hasPdf} onClick={() => void onOpenPdf(contextNode.refId)}>打开 PDF</button>
-                <button type="button" disabled>创建关系（Phase 6）</button>
-                <button type="button" disabled>刷新 Zotero（Phase 8）</button>
-                <button className="danger" type="button" onClick={() => void onRemovePaper(contextNode.refId)}>从项目移除</button>
-              </>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
+      <div
+        className="cytoscape-viewport"
+        ref={containerRef}
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (event.key !== "Delete") return;
+          const cy = cyRef.current;
+          const selected = cy?.nodes(":selected").filter('[nodeType = "paper"]');
+          if (selected?.length === 1) void props.onRemovePaper(selected.first().id());
+        }}
+      />
+      {contextMenu ? (
+        <div className="graph-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
+          <strong>{contextMenu.node.label}</strong>
+          {contextMenu.node.nodeType === "paper" ? (
+            <>
+              <button type="button" onClick={() => setContextMenu(null)}>打开详情</button>
+              <button type="button" disabled={!contextMenu.node.hasPdf} onClick={() => void props.onOpenPdf(contextMenu.node.refId)}>打开 PDF</button>
+              <button type="button" onClick={() => setContextMenu(null)}>调整重要度（右侧）</button>
+              <button type="button" onClick={() => setContextMenu(null)}>移动到模块（右侧）</button>
+              <button type="button" onClick={() => void props.onSetHidden(contextMenu.node, !contextMenu.node.hidden).then(() => setContextMenu(null))}>
+                {contextMenu.node.hidden ? "取消隐藏" : "隐藏节点"}
+              </button>
+              <button type="button" disabled>创建关系（Phase 6）</button>
+              <button type="button" disabled>刷新 Zotero（Phase 8）</button>
+              <button className="danger" type="button" onClick={() => void props.onRemovePaper(contextMenu.node.refId)}>从项目移除</button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      {props.graph.nodes.length === 1 ? (
+        <div className="graph-empty-hint">
+          <strong>图谱准备就绪</strong>
+          <span>创建模块或导入 Zotero 文献后，节点会出现在这里。</span>
+        </div>
+      ) : null}
     </section>
   );
 }

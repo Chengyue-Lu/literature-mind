@@ -113,7 +113,7 @@ pub fn get_project_graph(
             'project', p.id, p.name, NULL,
             COALESCE(g.x, 0), COALESCE(g.y, 0),
             COALESCE(g.pinned, 1), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0),
-            NULL, NULL, '', NULL, 0, 0
+            NULL, NULL, '', '', NULL, 0, 0
          FROM projects p
          LEFT JOIN graph_nodes g
            ON g.project_id = p.id AND g.node_type = 'project' AND g.node_ref_id = p.id
@@ -123,7 +123,7 @@ pub fn get_project_graph(
             'module', m.id, m.name, COALESCE(m.parent_id, m.project_id),
             COALESCE(g.x, 0), COALESCE(g.y, 0),
             COALESCE(g.pinned, 0), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0),
-            NULL, NULL, m.color_key, NULL, 0, 0
+            NULL, NULL, m.color_key, '', NULL, 0, 0
          FROM modules m
          LEFT JOIN graph_nodes g
            ON g.project_id = m.project_id AND g.node_type = 'module'
@@ -145,6 +145,11 @@ pub fn get_project_graph(
               SELECT GROUP_CONCAT(DISTINCT m.color_key)
               FROM project_paper_modules ppm
               JOIN modules m ON m.id = ppm.module_id
+              WHERE ppm.project_id = pp.project_id AND ppm.paper_id = pp.paper_id
+            ), ''),
+            COALESCE((
+              SELECT GROUP_CONCAT(ppm.module_id)
+              FROM project_paper_modules ppm
               WHERE ppm.project_id = pp.project_id AND ppm.paper_id = pp.paper_id
             ), ''),
             p.source_state,
@@ -179,9 +184,15 @@ pub fn get_project_graph(
                     .filter(|value| !value.is_empty())
                     .map(ToString::to_string)
                     .collect(),
-                source_state: row.get(12)?,
-                has_pdf: row.get::<_, i64>(13)? != 0,
-                in_multiple_projects: row.get::<_, i64>(14)? != 0,
+                module_ids: row
+                    .get::<_, String>(12)?
+                    .split(',')
+                    .filter(|value| !value.is_empty())
+                    .map(ToString::to_string)
+                    .collect(),
+                source_state: row.get(13)?,
+                has_pdf: row.get::<_, i64>(14)? != 0,
+                in_multiple_projects: row.get::<_, i64>(15)? != 0,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -465,6 +476,25 @@ pub fn update_node_position(
          SET x = ?4, y = ?5, updated_at = ?6
          WHERE project_id = ?1 AND node_type = ?2 AND node_ref_id = ?3",
         params![project_id, node_type, ref_id, x, y, now],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("图谱节点 {node_type}:{ref_id}")));
+    }
+    Ok(())
+}
+
+pub fn update_node_hidden(
+    connection: &Connection,
+    project_id: &str,
+    node_type: &str,
+    ref_id: &str,
+    hidden: bool,
+    now: &str,
+) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "UPDATE graph_nodes SET hidden = ?4, updated_at = ?5
+         WHERE project_id = ?1 AND node_type = ?2 AND node_ref_id = ?3",
+        params![project_id, node_type, ref_id, i64::from(hidden), now],
     )?;
     if changed == 0 {
         return Err(AppError::NotFound(format!("图谱节点 {node_type}:{ref_id}")));

@@ -35,6 +35,7 @@ export interface GraphNode {
   importance: number | null;
   readingLevel: number | null;
   colorKeys: string[];
+  moduleIds: string[];
   sourceState: string | null;
   hasPdf: boolean;
   inMultipleProjects: boolean;

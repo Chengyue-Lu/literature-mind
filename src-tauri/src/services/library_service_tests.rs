@@ -11,11 +11,12 @@ use crate::zotero::parser::{
 };
 
 use super::library_service::{
-    enrich_search_results, import_paper, remove_from_project, resolve_attachment_path,
-    update_visual_attributes,
+    enrich_search_results, import_paper, move_paper_to_modules, remove_from_project,
+    resolve_attachment_path, update_visual_attributes,
 };
 use super::workspace_service::{
-    auto_arrange_graph, create_module, create_project, get_project_graph, ModuleInput,
+    auto_arrange_graph, create_module, create_project, get_project_graph, set_node_hidden,
+    ModuleInput,
 };
 
 fn test_runtime(name: &str) -> (std::path::PathBuf, DataPaths, DatabaseRuntime) {
@@ -127,7 +128,7 @@ fn one_global_paper_can_join_two_projects_with_independent_importance() {
     let first_import = import_paper(
         &mut database.connection,
         &paths,
-        import_input(&first.id, vec![module.id], 5),
+        import_input(&first.id, vec![module.id.clone()], 5),
         &paper,
     )
     .expect("first import should work");
@@ -192,6 +193,8 @@ fn one_global_paper_can_join_two_projects_with_independent_importance() {
     assert!(paper_node.has_pdf);
     assert!(paper_node.in_multiple_projects);
     assert_eq!(paper_node.color_keys, ["sage"]);
+    assert_eq!(paper_node.module_ids.len(), 1);
+    assert_eq!(paper_node.module_ids.first(), Some(&module.id));
     assert_eq!(first_graph.edges.len(), 2);
 
     let arranged = auto_arrange_graph(&mut database.connection, &paths, first.id.clone())
@@ -218,6 +221,39 @@ fn one_global_paper_can_join_two_projects_with_independent_importance() {
         .expect("updated paper should exist");
     assert_eq!(updated_paper.importance, Some(4));
     assert_eq!(updated_paper.reading_level, Some(3));
+
+    let hidden = set_node_hidden(
+        &mut database.connection,
+        &paths,
+        first.id.clone(),
+        "paper".to_string(),
+        first_import.paper_id.clone(),
+        true,
+    )
+    .expect("paper should hide");
+    assert!(
+        hidden
+            .nodes
+            .iter()
+            .find(|node| node.ref_id == first_import.paper_id)
+            .expect("hidden paper should remain persisted")
+            .hidden
+    );
+    let moved = move_paper_to_modules(
+        &mut database.connection,
+        &paths,
+        first.id.clone(),
+        first_import.paper_id.clone(),
+        Vec::new(),
+    )
+    .expect("paper should move to project root");
+    assert!(moved
+        .nodes
+        .iter()
+        .find(|node| node.ref_id == first_import.paper_id)
+        .expect("moved paper should remain")
+        .module_ids
+        .is_empty());
 
     let search = enrich_search_results(&database.connection, &first.id, vec![paper])
         .expect("search should enrich");

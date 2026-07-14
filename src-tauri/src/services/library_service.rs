@@ -223,6 +223,29 @@ pub fn update_visual_attributes(
     workspace_repository::get_project_graph(connection, &project_id)
 }
 
+pub fn move_paper_to_modules(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    project_id: String,
+    paper_id: String,
+    module_ids: Vec<String>,
+) -> Result<crate::models::workspace::ProjectGraph, AppError> {
+    let mut unique = HashSet::new();
+    for module_id in &module_ids {
+        if !unique.insert(module_id) {
+            return Err(AppError::Validation("目标模块不能重复".to_string()));
+        }
+        if workspace_repository::module_project_id(connection, module_id)? != project_id {
+            return Err(AppError::Validation("目标模块不属于当前项目".to_string()));
+        }
+    }
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::replace_project_modules(&transaction, &project_id, &paper_id, &module_ids)?;
+    transaction.commit()?;
+    workspace_repository::get_project_graph(connection, &project_id)
+}
+
 fn validate_import(connection: &Connection, input: &ImportPaperInput) -> Result<(), AppError> {
     workspace_repository::get_project(connection, &input.project_id)?;
     if !(1..=5).contains(&input.importance) {

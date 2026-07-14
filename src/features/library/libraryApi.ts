@@ -30,4 +30,6 @@ export const libraryApi = {
     importance,
     readingLevel,
   }),
+  movePaperToModules: (projectId: string, paperId: string, moduleIds: string[]) =>
+    invoke<ProjectGraph>("move_paper_to_modules", { projectId, paperId, moduleIds }),
 };

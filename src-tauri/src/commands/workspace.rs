@@ -195,6 +195,27 @@ pub fn auto_arrange_graph(
     })
 }
 
+#[tauri::command]
+pub fn set_graph_node_hidden(
+    project_id: String,
+    node_type: String,
+    ref_id: String,
+    hidden: bool,
+    state: State<'_, AppState>,
+) -> Result<ProjectGraph, String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::set_node_hidden(
+            &mut runtime.database.connection,
+            &paths,
+            project_id,
+            node_type,
+            ref_id,
+            hidden,
+        )
+    })
+}
+
 fn write_command<T>(
     state: &State<'_, AppState>,
     operation: impl FnOnce(&mut crate::state::AppRuntime) -> Result<T, crate::error::AppError>,

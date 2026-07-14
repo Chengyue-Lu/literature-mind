@@ -129,3 +129,24 @@ pub fn update_paper_visual_attributes(
         })
         .map_err(|error| error.to_string())
 }
+
+#[tauri::command]
+pub fn move_paper_to_modules(
+    project_id: String,
+    paper_id: String,
+    module_ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<crate::models::workspace::ProjectGraph, String> {
+    state
+        .with_runtime_mut(|runtime| {
+            let paths = runtime.paths.clone();
+            library_service::move_paper_to_modules(
+                &mut runtime.database.connection,
+                &paths,
+                project_id,
+                paper_id,
+                module_ids,
+            )
+        })
+        .map_err(|error| error.to_string())
+}

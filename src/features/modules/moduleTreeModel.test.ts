@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "vitest";
 
 import type { ResearchModule } from "../../types/workspace.ts";
 import { buildModuleTree } from "./moduleTreeModel.ts";
@@ -28,13 +27,13 @@ test("buildModuleTree preserves a three-level hierarchy", () => {
     moduleRecord("child", "root", "Child"),
   ]);
 
-  assert.equal(tree.length, 1);
-  assert.equal(tree[0].id, "root");
-  assert.equal(tree[0].children[0].id, "child");
-  assert.equal(tree[0].children[0].children[0].id, "leaf");
+  expect(tree).toHaveLength(1);
+  expect(tree[0].id).toBe("root");
+  expect(tree[0].children[0].id).toBe("child");
+  expect(tree[0].children[0].children[0].id).toBe("leaf");
 });
 
 test("buildModuleTree keeps orphaned records visible at root", () => {
   const tree = buildModuleTree([moduleRecord("orphan", "missing", "Orphan")]);
-  assert.deepEqual(tree.map((module) => module.id), ["orphan"]);
+  expect(tree.map((module) => module.id)).toEqual(["orphan"]);
 });

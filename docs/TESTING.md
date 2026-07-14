@@ -21,7 +21,7 @@ Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra
 
 没有安装全局工具或系统环境，也没有修改 Zotero。pnpm 独立离线安装因本机 store 缺少 plugin-react tarball 而在下载前停止；本轮构建通过目录联接复用 stickydesk-develop 已有且版本一致的 node_modules。node_modules 被 Git 忽略，pnpm-lock.yaml 已生成。
 
-前端单元测试当前使用 Node 24 内置 test runner，原因是本机离线缓存没有 Vitest/React Testing Library。进入正式 UI 阶段前应在用户允许的依赖准备流程中补齐指南指定的 Vitest + RTL。
+前端早期阶段曾使用 Node 24 内置 test runner；用户授权项目独立依赖后，Phase 4 已迁移至指南指定的 Vitest + React Testing Library。
 
 ## 真实 Zotero 复验
 
@@ -67,3 +67,13 @@ Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra
 - 真实 Zotero 只读搜索复验：命中 1 个顶层书目条目，首项读取 3 个 children，完整读取 25 个 Collection；未执行导入或写库。
 - `pnpm tauri build --no-bundle` release 构建通过，更新 `src-tauri/target/release/literature-mind.exe`。
 - 本阶段未安装任何依赖或修改系统环境。
+
+## Phase 4 增量验证
+
+- 用户明确授权后，仅删除 LiteratureMind 自身 `node_modules` Junction；`stickydesk-develop/node_modules` 目标保持不变。
+- 在当前项目建立独立依赖目录，锁定 Cytoscape 3.34.0 和 Vitest/React Testing Library 测试依赖；未全局安装或升级任何环境。
+- Rust 34 个测试与严格 Clippy 通过；导入集成测试扩展覆盖 Phase 4 图谱字段和移除语义。
+- Vitest：4 个文件、6 个测试通过；React Testing Library 交互测试通过。
+- 500 文献 + 500 边 preset 构图约 25–30 ms，1000 次位置更新满足 1 秒测试预算；没有启动持续布局。
+- TypeScript strict 与 Vite 生产构建通过，Cytoscape 独立 chunk 442.92 kB / gzip 141.93 kB。
+- `pnpm tauri build --no-bundle` Windows release 构建通过。
