@@ -20,10 +20,15 @@ use crate::zotero::parser::{
 pub async fn fetch_search_candidates(
     client: &ZoteroClient,
     query: &str,
+    collection_key: Option<&str>,
     mapping: &FieldMapping,
 ) -> Result<Vec<LibraryPaperData>, AppError> {
-    let (items, collections) =
-        tokio::try_join!(client.search_top(query, 25), client.all_collections())?;
+    let items = if let Some(collection_key) = collection_key {
+        client.collection_top(collection_key, 50).await?
+    } else {
+        client.search_top(query, 25).await?
+    };
+    let collections = client.all_collections().await?;
     let collection_index = build_collection_index(&collections);
     let mut papers = Vec::new();
     for item in items.iter().filter(|item| is_bibliographic_item(item)) {

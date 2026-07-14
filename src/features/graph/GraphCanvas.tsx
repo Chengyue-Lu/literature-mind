@@ -24,6 +24,7 @@ interface GraphCanvasProps {
   onOpenDetails: (paperId: string) => void;
   onCreateRelation: (paperId: string) => void;
   onOpenPdf: (paperId: string) => Promise<void>;
+  onRefreshPaper: (paperId: string) => Promise<void>;
   onSetHidden: (node: GraphNode, hidden: boolean) => Promise<void>;
 }
 
@@ -418,7 +419,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                 {contextMenu.node.hidden ? "取消隐藏" : "隐藏节点"}
               </button>
               <button type="button" onClick={() => { props.onCreateRelation(contextMenu.node.refId); setContextMenu(null); }}>创建关系</button>
-              <button type="button" disabled>刷新 Zotero（Phase 8）</button>
+              <button type="button" onClick={() => void props.onRefreshPaper(contextMenu.node.refId).then(() => setContextMenu(null))}>刷新 Zotero</button>
               <button className="danger" type="button" onClick={() => void props.onRemovePaper(contextMenu.node.refId)}>从项目移除</button>
             </>
           ) : null}

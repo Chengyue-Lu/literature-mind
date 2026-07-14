@@ -105,3 +105,11 @@ Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra
 - 5000 篇文献 + 20000 条关键条目规模测试通过 150 ms 常规查询预算，后端单批强制不超过 100 条。
 - Vitest：7 个文件、11 个测试通过；覆盖防抖搜索、分组、定位和详情内具体条目聚焦。
 - TypeScript strict 与 Vite 生产构建通过；主入口约 236.67 kB / gzip 73.34 kB。
+
+## Phase 8 增量验证
+
+- Rust 测试总数增至 47，全部通过；覆盖 Zotero 缺失标记、来源刷新、手动重绑、本地知识数据保留、Collection 只读端点与 key 校验、备份恢复安全副本和 JSON/Markdown 导出完整性。
+- 导出测试向附件表写入 PDF 文件名与路径，确认项目 JSON 不包含附件、路径或 PDF 内容。
+- 备份恢复测试使用真实 SQLite 文件完成备份、修改、恢复和恢复后查询，并确认自动创建 `pre-restore-*` 安全备份。
+- Vitest：7 个文件、11 个测试通过；TypeScript strict 与 Vite 生产构建通过；主入口约 240.73 kB / gzip 74.51 kB。
+- 项目使用自身真实 `node_modules`，原目录联接已按用户授权移除；未安装或升级全局 Node、pnpm、Rust 或系统组件。

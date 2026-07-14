@@ -15,3 +15,9 @@ export interface BackupInfo {
   modifiedAt: string;
 }
 
+export interface ExportInfo {
+  format: "json" | "md";
+  path: string;
+  sizeBytes: number;
+  exportedAt: string;
+}

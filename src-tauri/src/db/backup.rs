@@ -1,8 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use rusqlite::{Connection, MAIN_DB};
+use rusqlite::{backup::Backup, Connection, OpenFlags, MAIN_DB};
 use serde::Serialize;
 
 use crate::data_root::DataPaths;
@@ -66,15 +67,63 @@ pub fn list_backups(paths: &DataPaths) -> Result<Vec<BackupInfo>, AppError> {
     Ok(backups)
 }
 
+pub fn restore_backup(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    backup_name: &str,
+    latest_schema_version: u32,
+) -> Result<PathBuf, AppError> {
+    let selected = list_backups(paths)?
+        .into_iter()
+        .find(|backup| backup.name == backup_name)
+        .ok_or_else(|| AppError::Backup(format!("未找到备份 {backup_name}")))?;
+    let selected_path = PathBuf::from(selected.path);
+    let source = Connection::open_with_flags(&selected_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|error| AppError::Backup(format!("无法只读打开备份：{error}")))?;
+    verify_connection(&source, &selected_path)?;
+    let schema_version: u32 = source
+        .query_row(
+            "SELECT value FROM app_meta WHERE key = 'schema_version'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .map_err(|error| AppError::Backup(format!("备份缺少 schema version：{error}")))?
+        .parse()
+        .map_err(|_| AppError::Backup("备份 schema version 无效".to_string()))?;
+    if schema_version == 0 || schema_version > latest_schema_version {
+        return Err(AppError::Backup(format!(
+            "备份 schema v{schema_version} 不受当前软件支持"
+        )));
+    }
+    let safety_path = paths
+        .backups_auto
+        .join(format!("pre-restore-{}.sqlite", timestamp_for_file()));
+    create_verified_backup(connection, &safety_path)?;
+    {
+        let restore = Backup::new(&source, connection)
+            .map_err(|error| AppError::Backup(format!("无法开始恢复：{error}")))?;
+        restore
+            .run_to_completion(16, Duration::from_millis(5), None)
+            .map_err(|error| AppError::Backup(format!("恢复数据库失败：{error}")))?;
+    }
+    verify_connection(connection, &paths.database)?;
+    Ok(safety_path)
+}
+
 fn create_verified_backup(connection: &Connection, path: &Path) -> Result<(), AppError> {
     connection
         .backup(MAIN_DB, path, None)
         .map_err(|error| AppError::Backup(format!("无法创建 {}：{error}", path.display())))?;
     let backup = Connection::open(path)
         .map_err(|error| AppError::Backup(format!("无法打开备份 {}：{error}", path.display())))?;
-    let integrity: String = backup
+    verify_connection(&backup, path)?;
+    Ok(())
+}
+
+fn verify_connection(connection: &Connection, path: &Path) -> Result<(), AppError> {
+    let integrity: String = connection
         .query_row("PRAGMA integrity_check", [], |row| row.get(0))
-        .map_err(|error| AppError::Backup(format!("无法校验备份 {}：{error}", path.display())))?;
+        .map_err(|error| AppError::Backup(format!("无法校验数据库 {}：{error}", path.display())))?;
     if integrity != "ok" {
         return Err(AppError::Backup(format!(
             "备份 {} 完整性校验失败：{integrity}",

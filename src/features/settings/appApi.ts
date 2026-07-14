@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
-import type { AppStatus, BackupInfo } from "../../types/app";
+import type { AppStatus, BackupInfo, ExportInfo } from "../../types/app";
 
 export function getAppStatus(): Promise<AppStatus> {
   return invoke<AppStatus>("get_app_status");
@@ -25,4 +25,16 @@ export function createManualBackup(): Promise<BackupInfo> {
 
 export function listBackups(): Promise<BackupInfo[]> {
   return invoke<BackupInfo[]>("list_backups");
+}
+
+export function restoreBackup(backupName: string): Promise<AppStatus> {
+  return invoke<AppStatus>("restore_backup", { backupName });
+}
+
+export function exportProjectJson(projectId: string): Promise<ExportInfo> {
+  return invoke<ExportInfo>("export_project_json", { projectId });
+}
+
+export function exportProjectMarkdown(projectId: string): Promise<ExportInfo> {
+  return invoke<ExportInfo>("export_project_markdown", { projectId });
 }

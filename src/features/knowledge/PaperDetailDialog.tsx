@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { KnowledgeEntry, KnowledgeEntryType, Note, PaperInfo } from "../../types/knowledge";
+import type { RebindCandidate } from "../../types/sync";
 import { libraryApi } from "../library/libraryApi";
+import { syncApi } from "../library/syncApi";
 import { RelationsPanel } from "../relations/RelationsPanel";
 import { toErrorMessage } from "../zotero/probeApi";
 import { knowledgeApi } from "./knowledgeApi";
@@ -40,18 +42,23 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "inf
 
   const reloadEntries = useCallback(async () => setEntries(await knowledgeApi.listEntries(paperId)), [paperId]);
   const reloadNotes = useCallback(async () => setNotes(await knowledgeApi.listNotes(paperId)), [paperId]);
+  const reloadAll = useCallback(async () => {
+    const [loadedInfo, loadedEntries, loadedNotes] = await Promise.all([
+      knowledgeApi.getPaperInfo(paperId),
+      knowledgeApi.listEntries(paperId),
+      knowledgeApi.listNotes(paperId),
+    ]);
+    setInfo(loadedInfo);
+    setEntries(loadedEntries);
+    setNotes(loadedNotes);
+  }, [paperId]);
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([knowledgeApi.getPaperInfo(paperId), knowledgeApi.listEntries(paperId), knowledgeApi.listNotes(paperId)])
-      .then(([loadedInfo, loadedEntries, loadedNotes]) => {
-        setInfo(loadedInfo);
-        setEntries(loadedEntries);
-        setNotes(loadedNotes);
-      })
+    reloadAll()
       .catch((reason: unknown) => setError(toErrorMessage(reason)))
       .finally(() => setLoading(false));
-  }, [paperId]);
+  }, [reloadAll]);
 
   const closeSafely = async () => {
     try {
@@ -88,7 +95,15 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "inf
         {error ? <div className="notice is-error">{error}</div> : null}
         <div className="paper-detail-body">
           {loading ? <div className="detail-empty">正在读取本地数据库…</div> : null}
-          {!loading && info && tab === "info" ? <InfoPanel info={info} onError={setError} /> : null}
+          {!loading && info && tab === "info" ? (
+            <InfoPanel
+              paperId={paperId}
+              info={info}
+              reload={reloadAll}
+              onGraphChanged={onGraphChanged}
+              onError={setError}
+            />
+          ) : null}
           {!loading && tab === "knowledge" ? (
             <KnowledgePanel
               paperId={paperId}
@@ -127,12 +142,87 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "inf
   );
 }
 
-function InfoPanel({ info, onError }: { info: PaperInfo; onError: (error: string) => void }) {
+function InfoPanel({ paperId, info, reload, onGraphChanged, onError }: {
+  paperId: string;
+  info: PaperInfo;
+  reload: () => Promise<void>;
+  onGraphChanged: () => Promise<void>;
+  onError: (error: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [candidates, setCandidates] = useState<RebindCandidate[]>([]);
   const parseList = (raw: string) => {
     try { return JSON.parse(raw) as string[]; } catch { return []; }
   };
+  const refresh = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await syncApi.refreshPaper(paperId);
+      setMessage(result.message);
+      await Promise.all([reload(), onGraphChanged()]);
+    } catch (reason) {
+      onError(toErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const findCandidates = async () => {
+    setBusy(true);
+    try {
+      setCandidates(await syncApi.findRebindCandidates(paperId));
+    } catch (reason) {
+      onError(toErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const rebind = async (candidate: RebindCandidate) => {
+    if (!window.confirm(`确认把本地文献重新绑定到 Zotero 条目“${candidate.title}”（${candidate.itemKey}）？本地知识数据会保留。`)) return;
+    setBusy(true);
+    try {
+      const result = await syncApi.rebindPaper(paperId, candidate.itemKey);
+      setMessage(result.message);
+      setCandidates([]);
+      await Promise.all([reload(), onGraphChanged()]);
+    } catch (reason) {
+      onError(toErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="info-panel">
+      {info.sourceState === "missing" ? (
+        <div className="notice is-error">
+          Zotero 中已找不到原条目。本地关键条目、笔记、关系和图位置均已保留；只有你确认后才会重新绑定。
+        </div>
+      ) : null}
+      <div className="button-row">
+        <button type="button" disabled={busy} onClick={() => void refresh()}>
+          {busy ? "处理中…" : "刷新 Zotero 元数据"}
+        </button>
+        {info.sourceState === "missing" ? (
+          <button className="secondary" type="button" disabled={busy} onClick={() => void findCandidates()}>
+            查找重新绑定候选
+          </button>
+        ) : null}
+      </div>
+      {message ? <div className="notice is-success">{message}</div> : null}
+      {candidates.length ? (
+        <div className="rebind-candidates">
+          <h3>手动重新绑定候选</h3>
+          {candidates.map((candidate) => (
+            <article key={candidate.itemKey}>
+              <strong>{candidate.title || "（无标题）"}</strong>
+              <span>{[candidate.creators, candidate.year, candidate.doi].filter(Boolean).join(" · ")}</span>
+              <small>{candidate.matchReasons.join("；") || "请人工核对标题和作者"}</small>
+              <button type="button" disabled={busy} onClick={() => void rebind(candidate)}>绑定此项</button>
+            </article>
+          ))}
+        </div>
+      ) : null}
       <dl>
         <dt>标题</dt><dd>{info.title}</dd>
         <dt>作者</dt><dd>{info.creatorsDisplay || "—"}</dd>

@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { ImportedPaper, PaperAttachment, ZoteroSearchResult } from "../../types/library";
 import type { Project, ResearchModule } from "../../types/workspace";
+import type { ZoteroCollectionItem } from "../../types/sync";
 import { toErrorMessage } from "../zotero/probeApi";
 import { libraryApi } from "./libraryApi";
 
@@ -10,6 +11,7 @@ interface ZoteroSearchDialogProps {
   modules: ResearchModule[];
   onClose: () => void;
   onImported: (paper: ImportedPaper) => Promise<void>;
+  initialCollection?: ZoteroCollectionItem | null;
 }
 
 export function ZoteroSearchDialog({
@@ -17,6 +19,7 @@ export function ZoteroSearchDialog({
   modules,
   onClose,
   onImported,
+  initialCollection = null,
 }: ZoteroSearchDialogProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ZoteroSearchResult[]>([]);
@@ -36,7 +39,7 @@ export function ZoteroSearchDialog({
   );
 
   const runSearch = async () => {
-    if (!query.trim()) {
+    if (!query.trim() && !initialCollection) {
       return;
     }
     setBusy(true);
@@ -44,7 +47,11 @@ export function ZoteroSearchDialog({
     setMessage("");
     setAttachments([]);
     try {
-      const found = await libraryApi.searchZotero(query.trim(), project.id);
+      const found = await libraryApi.searchZotero(
+        query.trim(),
+        project.id,
+        initialCollection?.key,
+      );
       setResults(found);
       setSearched(true);
       setSelectedKey(null);
@@ -54,6 +61,14 @@ export function ZoteroSearchDialog({
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (initialCollection) {
+      void runSearch();
+    }
+    // The selected collection is fixed for the lifetime of this dialog.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const selectResult = async (result: ZoteroSearchResult) => {
     setSelectedKey(result.itemKey);
@@ -123,13 +138,18 @@ export function ZoteroSearchDialog({
             void runSearch();
           }}
         >
+          {initialCollection ? (
+            <span className="collection-filter-chip" title={initialCollection.path}>
+              Collection：{initialCollection.path}
+            </span>
+          ) : null}
           <input
             autoFocus
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="标题、作者或年份"
           />
-          <button type="submit" disabled={busy || !query.trim()}>
+          <button type="submit" disabled={busy || (!query.trim() && !initialCollection)}>
             {busy ? "正在读取…" : "搜索 Zotero"}
           </button>
         </form>

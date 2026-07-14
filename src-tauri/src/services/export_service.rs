@@ -1,0 +1,579 @@
+use std::fs;
+
+use chrono::Utc;
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, Row, ToSql};
+use serde_json::{json, Map, Value};
+
+use crate::data_root::DataPaths;
+use crate::error::AppError;
+use crate::models::export::ExportInfo;
+
+pub fn export_project_json(
+    connection: &Connection,
+    paths: &DataPaths,
+    project_id: &str,
+) -> Result<ExportInfo, AppError> {
+    let document = build_project_document(connection, project_id)?;
+    let content = serde_json::to_vec_pretty(&document)
+        .map_err(|error| AppError::Export(error.to_string()))?;
+    write_export(paths, project_id, "json", &content)
+}
+
+pub fn export_project_markdown(
+    connection: &Connection,
+    paths: &DataPaths,
+    project_id: &str,
+) -> Result<ExportInfo, AppError> {
+    let document = build_project_document(connection, project_id)?;
+    let content = render_markdown(&document);
+    write_export(paths, project_id, "md", content.as_bytes())
+}
+
+pub(crate) fn build_project_document(
+    connection: &Connection,
+    project_id: &str,
+) -> Result<Value, AppError> {
+    let values: [&dyn ToSql; 1] = [&project_id];
+    let project = query_json_rows(
+        connection,
+        "SELECT id, name, description, status, sort_order AS sortOrder,
+                created_at AS createdAt, updated_at AS updatedAt
+         FROM projects WHERE id = ?1",
+        &values,
+    )?
+    .into_iter()
+    .next()
+    .ok_or_else(|| AppError::NotFound(format!("项目 {project_id}")))?;
+
+    let modules = query_json_rows(
+        connection,
+        "SELECT id, project_id AS projectId, parent_id AS parentId, name, description,
+                color_key AS colorKey, sort_order AS sortOrder,
+                created_at AS createdAt, updated_at AS updatedAt
+         FROM modules WHERE project_id = ?1 ORDER BY sort_order, created_at",
+        &values,
+    )?;
+
+    let mut papers = query_json_rows(
+        connection,
+        "SELECT p.id, p.zotero_library_type AS zoteroLibraryType,
+                p.zotero_library_id AS zoteroLibraryId, p.zotero_item_key AS zoteroItemKey,
+                p.zotero_version AS zoteroVersion, p.item_type AS itemType, p.title,
+                p.short_title AS shortTitle, p.date_text AS dateText, p.year,
+                p.publication_title AS publicationTitle, p.volume, p.issue, p.pages,
+                p.doi, p.url, p.abstract_note AS abstractNote,
+                p.creators_display AS creatorsDisplay, p.tags_json AS tagsJson,
+                p.collections_json AS collectionsJson, p.extra_raw AS extraRaw,
+                p.impact_factor_value AS impactFactorValue,
+                p.impact_factor_year AS impactFactorYear,
+                p.journal_quartile AS journalQuartile,
+                p.journal_metric_raw AS journalMetricRaw,
+                p.reading_level AS readingLevel, p.source_state AS sourceState,
+                p.zotero_date_added AS zoteroDateAdded,
+                p.zotero_date_modified AS zoteroDateModified,
+                p.imported_at AS importedAt, p.refreshed_at AS refreshedAt,
+                pp.importance, pp.project_role AS projectRole,
+                pp.added_at AS addedAt, pp.updated_at AS projectUpdatedAt
+         FROM project_papers pp JOIN papers p ON p.id = pp.paper_id
+         WHERE pp.project_id = ?1 ORDER BY pp.added_at, p.title",
+        &values,
+    )?;
+    for paper in &mut papers {
+        let paper_id = paper.get("id").and_then(Value::as_str).unwrap_or_default();
+        let module_values: [&dyn ToSql; 2] = [&project_id, &paper_id];
+        let module_ids = query_scalar_strings(
+            connection,
+            "SELECT module_id FROM project_paper_modules
+             WHERE project_id = ?1 AND paper_id = ?2 ORDER BY module_id",
+            &module_values,
+        )?;
+        if let Some(object) = paper.as_object_mut() {
+            object.insert("moduleIds".to_string(), json!(module_ids));
+        }
+    }
+
+    let paper_scoped_sql = |table: &str, fields: &str, order: &str| {
+        format!(
+            "SELECT {fields} FROM {table} value
+             JOIN project_papers pp ON pp.paper_id = value.paper_id
+             WHERE pp.project_id = ?1 ORDER BY {order}"
+        )
+    };
+    let knowledge_entries = query_json_rows(
+        connection,
+        &paper_scoped_sql(
+            "knowledge_entries",
+            "value.id, value.paper_id AS paperId, value.entry_type AS entryType,
+             value.title, value.content_md AS contentMd, value.sort_order AS sortOrder,
+             value.is_promoted AS isPromoted, value.created_at AS createdAt,
+             value.updated_at AS updatedAt",
+            "value.paper_id, value.sort_order, value.created_at",
+        ),
+        &values,
+    )?;
+    let notes = query_json_rows(
+        connection,
+        &paper_scoped_sql(
+            "notes",
+            "value.id, value.paper_id AS paperId, value.parent_note_id AS parentNoteId,
+             value.title, value.content_md AS contentMd, value.note_type AS noteType,
+             value.sort_order AS sortOrder, value.created_at AS createdAt,
+             value.updated_at AS updatedAt",
+            "value.paper_id, value.sort_order, value.created_at",
+        ),
+        &values,
+    )?;
+    let zotero_notes = query_json_rows(
+        connection,
+        &paper_scoped_sql(
+            "zotero_notes",
+            "value.id, value.paper_id AS paperId,
+             value.zotero_note_key AS zoteroNoteKey, value.zotero_version AS zoteroVersion,
+             value.html_raw AS htmlRaw, value.plain_text AS plainText,
+             value.refreshed_at AS refreshedAt",
+            "value.paper_id, value.refreshed_at",
+        ),
+        &values,
+    )?;
+
+    let relations = query_json_rows(
+        connection,
+        "SELECT r.id, r.scope_project_id AS scopeProjectId,
+                r.relation_class AS relationClass, r.relation_type AS relationType,
+                r.source_paper_id AS sourcePaperId, source.title AS sourceTitle,
+                r.target_paper_id AS targetPaperId, target.title AS targetTitle,
+                r.description_md AS descriptionMd, r.evidence_location AS evidenceLocation,
+                r.custom_label AS customLabel, r.created_at AS createdAt,
+                r.updated_at AS updatedAt
+         FROM paper_relations r
+         JOIN papers source ON source.id = r.source_paper_id
+         JOIN papers target ON target.id = r.target_paper_id
+         WHERE (r.scope_project_id = ?1 OR r.scope_project_id IS NULL)
+           AND (EXISTS(SELECT 1 FROM project_papers pp
+                       WHERE pp.project_id = ?1 AND pp.paper_id = r.source_paper_id)
+                OR EXISTS(SELECT 1 FROM project_papers pp
+                          WHERE pp.project_id = ?1 AND pp.paper_id = r.target_paper_id))
+         ORDER BY r.created_at",
+        &values,
+    )?;
+    let graph_nodes = query_json_rows(
+        connection,
+        "SELECT project_id AS projectId, node_type AS nodeType,
+                node_ref_id AS nodeRefId, x, y, pinned, collapsed, hidden,
+                updated_at AS updatedAt
+         FROM graph_nodes WHERE project_id = ?1 ORDER BY node_type, node_ref_id",
+        &values,
+    )?;
+    let graph_view = query_json_rows(
+        connection,
+        "SELECT project_id AS projectId, viewport_x AS viewportX,
+                viewport_y AS viewportY, zoom,
+                show_membership_edges AS showMembershipEdges,
+                show_relation_labels AS showRelationLabels, updated_at AS updatedAt
+         FROM graph_views WHERE project_id = ?1",
+        &values,
+    )?
+    .into_iter()
+    .next();
+
+    Ok(json!({
+        "format": "LiteratureMind project export",
+        "formatVersion": 1,
+        "schemaVersion": crate::db::LATEST_SCHEMA_VERSION,
+        "exportedAt": Utc::now().to_rfc3339(),
+        "project": project,
+        "modules": modules,
+        "papers": papers,
+        "knowledgeEntries": knowledge_entries,
+        "notes": notes,
+        "zoteroNotes": zotero_notes,
+        "relations": relations,
+        "graph": { "nodes": graph_nodes, "view": graph_view }
+    }))
+}
+
+fn query_json_rows(
+    connection: &Connection,
+    sql: &str,
+    values: &[&dyn ToSql],
+) -> Result<Vec<Value>, AppError> {
+    let mut statement = connection.prepare(sql)?;
+    let column_names = statement
+        .column_names()
+        .iter()
+        .map(|name| (*name).to_string())
+        .collect::<Vec<_>>();
+    let rows = statement.query_map(values, |row| row_to_json(row, &column_names))?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+fn row_to_json(row: &Row<'_>, column_names: &[String]) -> rusqlite::Result<Value> {
+    let mut object = Map::new();
+    for (index, name) in column_names.iter().enumerate() {
+        let value = match row.get_ref(index)? {
+            ValueRef::Null => Value::Null,
+            ValueRef::Integer(value) => json!(value),
+            ValueRef::Real(value) => json!(value),
+            ValueRef::Text(value) => json!(String::from_utf8_lossy(value).into_owned()),
+            ValueRef::Blob(_) => Value::Null,
+        };
+        object.insert(name.clone(), value);
+    }
+    Ok(Value::Object(object))
+}
+
+fn query_scalar_strings(
+    connection: &Connection,
+    sql: &str,
+    values: &[&dyn ToSql],
+) -> Result<Vec<String>, AppError> {
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map(values, |row| row.get(0))?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+fn write_export(
+    paths: &DataPaths,
+    project_id: &str,
+    extension: &str,
+    content: &[u8],
+) -> Result<ExportInfo, AppError> {
+    fs::create_dir_all(&paths.exports).map_err(|error| AppError::Io {
+        context: format!("无法创建导出目录 {}", paths.exports.display()),
+        source: error,
+    })?;
+    let exported_at = Utc::now();
+    let safe_id = project_id.chars().take(12).collect::<String>();
+    let name = format!(
+        "project-{safe_id}-{}.{}",
+        exported_at.format("%Y%m%d-%H%M%S-%3f"),
+        extension
+    );
+    let path = paths.exports.join(name);
+    let temporary = path.with_extension(format!("{extension}.tmp"));
+    fs::write(&temporary, content).map_err(|error| AppError::Io {
+        context: format!("无法写入临时导出文件 {}", temporary.display()),
+        source: error,
+    })?;
+    fs::rename(&temporary, &path).map_err(|error| AppError::Io {
+        context: format!("无法完成导出文件 {}", path.display()),
+        source: error,
+    })?;
+    Ok(ExportInfo {
+        format: extension.to_string(),
+        path: path.display().to_string(),
+        size_bytes: content.len() as u64,
+        exported_at: exported_at.to_rfc3339(),
+    })
+}
+
+fn render_markdown(document: &Value) -> String {
+    let project = &document["project"];
+    let project_name = text(project, "name");
+    let mut output = format!("# {project_name}\n\n");
+    if !text(project, "description").is_empty() {
+        output.push_str(&format!("{}\n\n", text(project, "description")));
+    }
+    output.push_str(&format!(
+        "> LiteratureMind 导出时间：{}\n\n",
+        text(document, "exportedAt")
+    ));
+
+    let modules = document["modules"].as_array().cloned().unwrap_or_default();
+    for module in &modules {
+        render_module(&mut output, document, Some(module));
+    }
+    render_module(&mut output, document, None);
+
+    output.push_str("## 项目关系\n\n");
+    let relations = document["relations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if relations.is_empty() {
+        output.push_str("_暂无关系_\n\n");
+    } else {
+        for relation in relations {
+            let label = if text(&relation, "customLabel").is_empty() {
+                text(&relation, "relationType")
+            } else {
+                text(&relation, "customLabel")
+            };
+            output.push_str(&format!(
+                "- **{}** → **{}**（{} / {}）",
+                text(&relation, "sourceTitle"),
+                text(&relation, "targetTitle"),
+                text(&relation, "relationClass"),
+                label
+            ));
+            let evidence = text(&relation, "evidenceLocation");
+            if !evidence.is_empty() {
+                output.push_str(&format!("；证据：{evidence}"));
+            }
+            let description = text(&relation, "descriptionMd");
+            if !description.is_empty() {
+                output.push_str(&format!("\n  \n  {description}"));
+            }
+            output.push('\n');
+        }
+        output.push('\n');
+    }
+    output
+}
+
+fn render_module(output: &mut String, document: &Value, module: Option<&Value>) {
+    let module_id = module.map(|value| text(value, "id"));
+    let heading = module.map_or_else(|| "未分组文献".to_string(), |value| text(value, "name"));
+    let papers = document["papers"].as_array().cloned().unwrap_or_default();
+    let matching = papers
+        .iter()
+        .filter(|paper| {
+            let ids = paper["moduleIds"].as_array().cloned().unwrap_or_default();
+            match module_id.as_deref() {
+                Some(id) => ids.iter().any(|value| value.as_str() == Some(id)),
+                None => ids.is_empty(),
+            }
+        })
+        .collect::<Vec<_>>();
+    if matching.is_empty() && module.is_none() {
+        return;
+    }
+    output.push_str(&format!("## {heading}\n\n"));
+    if let Some(module) = module {
+        let description = text(module, "description");
+        if !description.is_empty() {
+            output.push_str(&format!("{description}\n\n"));
+        }
+    }
+    if matching.is_empty() {
+        output.push_str("_暂无文献_\n\n");
+        return;
+    }
+    for paper in matching {
+        render_paper(output, document, paper);
+    }
+}
+
+fn render_paper(output: &mut String, document: &Value, paper: &Value) {
+    output.push_str(&format!("### {}\n\n", text(paper, "title")));
+    output.push_str(&format!(
+        "- Zotero：`{}`\n- 作者：{}\n- 年份：{}\n- 期刊：{}\n- DOI：{}\n- 重要度：{} / 5\n- 项目角色：{}\n- 阅读进度：{} / 4\n- 来源状态：{}\n\n",
+        text(paper, "zoteroItemKey"),
+        text(paper, "creatorsDisplay"),
+        display_value(&paper["year"]),
+        text(paper, "publicationTitle"),
+        text(paper, "doi"),
+        display_value(&paper["importance"]),
+        text(paper, "projectRole"),
+        display_value(&paper["readingLevel"]),
+        text(paper, "sourceState")
+    ));
+    let abstract_note = text(paper, "abstractNote");
+    if !abstract_note.is_empty() {
+        output.push_str(&format!("#### 摘要\n\n{abstract_note}\n\n"));
+    }
+    let paper_id = text(paper, "id");
+    let entries = document["knowledgeEntries"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if entries
+        .iter()
+        .any(|entry| text(entry, "paperId") == paper_id)
+    {
+        output.push_str("#### 结构化知识\n\n");
+        for entry in entries
+            .iter()
+            .filter(|entry| text(entry, "paperId") == paper_id)
+        {
+            let title = text(entry, "title");
+            let title = if title.is_empty() {
+                text(entry, "entryType")
+            } else {
+                title
+            };
+            output.push_str(&format!(
+                "##### {} · {}\n\n{}\n\n",
+                text(entry, "entryType"),
+                title,
+                text(entry, "contentMd")
+            ));
+        }
+    }
+    let notes = document["notes"].as_array().cloned().unwrap_or_default();
+    if notes.iter().any(|note| text(note, "paperId") == paper_id) {
+        output.push_str("#### 本地笔记\n\n");
+        for note in notes
+            .iter()
+            .filter(|note| text(note, "paperId") == paper_id)
+        {
+            output.push_str(&format!(
+                "##### {}\n\n{}\n\n",
+                text(note, "title"),
+                text(note, "contentMd")
+            ));
+        }
+    }
+    let zotero_notes = document["zoteroNotes"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if zotero_notes
+        .iter()
+        .any(|note| text(note, "paperId") == paper_id)
+    {
+        output.push_str("#### Zotero 笔记（只读快照）\n\n");
+        for note in zotero_notes
+            .iter()
+            .filter(|note| text(note, "paperId") == paper_id)
+        {
+            output.push_str(&format!("{}\n\n", text(note, "plainText")));
+        }
+    }
+}
+
+fn text(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn display_value(value: &Value) -> String {
+    if value.is_null() {
+        "-".to_string()
+    } else if let Some(value) = value.as_str() {
+        if value.is_empty() {
+            "-".to_string()
+        } else {
+            value.to_string()
+        }
+    } else {
+        value.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use rusqlite::params;
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use crate::data_root::DataPaths;
+    use crate::db::initialize_database;
+
+    use super::{export_project_json, export_project_markdown, render_markdown};
+
+    #[test]
+    fn markdown_contains_project_paper_knowledge_note_and_relation() {
+        let document = json!({
+            "exportedAt": "2026-07-15T00:00:00Z",
+            "project": {"name": "研究项目", "description": "描述"},
+            "modules": [{"id": "m1", "name": "模块", "description": "模块说明"}],
+            "papers": [{"id":"p1", "title":"论文", "moduleIds":["m1"],
+                "zoteroItemKey":"ABCDEFGH", "creatorsDisplay":"作者", "year":2026,
+                "publicationTitle":"期刊", "doi":"10.1/test", "importance":5,
+                "projectRole":"core", "readingLevel":4, "sourceState":"available",
+                "abstractNote":"摘要"}],
+            "knowledgeEntries": [{"paperId":"p1", "entryType":"method", "title":"方法", "contentMd":"内容"}],
+            "notes": [{"paperId":"p1", "title":"笔记", "contentMd":"笔记内容"}],
+            "zoteroNotes": [],
+            "relations": [{"sourceTitle":"论文", "targetTitle":"外部论文", "relationClass":"citation",
+                "relationType":"cites", "customLabel":"", "evidenceLocation":"p.1", "descriptionMd":"关系说明"}]
+        });
+        let markdown = render_markdown(&document);
+        for expected in [
+            "# 研究项目",
+            "## 模块",
+            "### 论文",
+            "方法",
+            "笔记内容",
+            "外部论文",
+        ] {
+            assert!(markdown.contains(expected), "missing {expected}");
+        }
+    }
+
+    #[test]
+    fn json_and_markdown_exports_include_research_data_but_not_pdf_binary() {
+        let selected =
+            std::env::temp_dir().join(format!("literature-mind-export-{}", Uuid::new_v4()));
+        let paths = DataPaths::from_selected_root(&selected).expect("root should validate");
+        paths.ensure_layout().expect("layout should create");
+        let runtime = initialize_database(&paths).expect("database should initialize");
+        runtime.connection.execute_batch(
+            "INSERT INTO projects(id, name, description, created_at, updated_at)
+             VALUES ('project-export', 'Export project', 'Description', 'now', 'now');
+             INSERT INTO modules(id, project_id, name, created_at, updated_at)
+             VALUES ('module-export', 'project-export', 'Module', 'now', 'now');
+             INSERT INTO papers(id, zotero_item_key, item_type, title, creators_display,
+                                imported_at, refreshed_at)
+             VALUES ('paper-a', 'EXPORTA1', 'journalArticle', 'Paper A', 'Author A', 'now', 'now'),
+                    ('paper-b', 'EXPORTB2', 'journalArticle', 'Paper B', 'Author B', 'now', 'now');
+             INSERT INTO project_papers(project_id, paper_id, importance, project_role, added_at, updated_at)
+             VALUES ('project-export', 'paper-a', 5, 'core', 'now', 'now'),
+                    ('project-export', 'paper-b', 2, 'supporting', 'now', 'now');
+             INSERT INTO project_paper_modules(project_id, paper_id, module_id)
+             VALUES ('project-export', 'paper-a', 'module-export');
+             INSERT INTO knowledge_entries(id, paper_id, entry_type, title, content_md, created_at, updated_at)
+             VALUES ('entry-export', 'paper-a', 'conclusion', 'Conclusion', 'Knowledge body', 'now', 'now');
+             INSERT INTO notes(id, paper_id, title, content_md, created_at, updated_at)
+             VALUES ('note-export', 'paper-a', 'Local note', 'Note body', 'now', 'now');
+             INSERT INTO paper_relations(id, scope_project_id, relation_class, relation_type,
+                                         source_paper_id, target_paper_id, description_md,
+                                         evidence_location, custom_label, created_at, updated_at)
+             VALUES ('relation-export', 'project-export', 'project', 'supports',
+                     'paper-a', 'paper-b', 'Relation body', 'p.2', '', 'now', 'now');
+             INSERT INTO graph_nodes(project_id, node_type, node_ref_id, x, y, updated_at)
+             VALUES ('project-export', 'paper', 'paper-a', 12, 34, 'now');
+             INSERT INTO graph_views(project_id, viewport_x, viewport_y, zoom, updated_at)
+             VALUES ('project-export', 1, 2, 1.5, 'now');"
+        ).expect("export fixture should insert");
+        runtime
+            .connection
+            .execute(
+                "INSERT INTO attachments(id, paper_id, zotero_attachment_key, filename,
+                                     local_path_cache, refreshed_at)
+             VALUES ('attachment-export', 'paper-a', 'PDFTEST1', 'secret.pdf', ?1, 'now')",
+                params![selected.join("secret.pdf").display().to_string()],
+            )
+            .expect("attachment should insert");
+
+        let json_info = export_project_json(&runtime.connection, &paths, "project-export")
+            .expect("JSON should export");
+        let markdown_info = export_project_markdown(&runtime.connection, &paths, "project-export")
+            .expect("Markdown should export");
+        let raw = fs::read_to_string(&json_info.path).expect("JSON should read");
+        let document: serde_json::Value = serde_json::from_str(&raw).expect("JSON should parse");
+        assert_eq!(document["project"]["name"], "Export project");
+        assert_eq!(document["modules"].as_array().map(Vec::len), Some(1));
+        assert_eq!(document["papers"].as_array().map(Vec::len), Some(2));
+        assert_eq!(
+            document["knowledgeEntries"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(document["notes"].as_array().map(Vec::len), Some(1));
+        assert_eq!(document["relations"].as_array().map(Vec::len), Some(1));
+        assert_eq!(document["graph"]["nodes"][0]["x"], 12.0);
+        assert!(!raw.contains("secret.pdf"));
+        assert!(!raw.contains("attachment-export"));
+
+        let markdown = fs::read_to_string(&markdown_info.path).expect("Markdown should read");
+        for expected in [
+            "# Export project",
+            "## Module",
+            "### Paper A",
+            "Knowledge body",
+            "Note body",
+            "Paper B",
+        ] {
+            assert!(markdown.contains(expected), "missing {expected}");
+        }
+        drop(runtime);
+        fs::remove_dir_all(selected).expect("test should clean");
+    }
+}

@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::error::AppError;
 
-const LATEST_SCHEMA_VERSION: u32 = 3;
+pub const LATEST_SCHEMA_VERSION: u32 = 3;
 const MIGRATIONS: &[(u32, &str, &str)] = &[
     (
         1,
@@ -420,5 +420,53 @@ mod tests {
             .any(|backup| backup.name == created.name && backup.kind == "manual"));
         drop(runtime);
         fs::remove_dir_all(selected).expect("test manual backup should clean");
+    }
+
+    #[test]
+    fn restores_verified_backup_and_keeps_pre_restore_safety_copy() {
+        let (selected, paths) = test_paths("restore-backup");
+        let mut runtime = initialize_database(&paths).expect("database should initialize");
+        runtime
+            .connection
+            .execute(
+                "INSERT INTO projects(id, name, created_at, updated_at)
+             VALUES ('restore-project', 'Before backup', 'now', 'now')",
+                [],
+            )
+            .expect("project should insert");
+        let backup = super::backup::create_manual_backup(&runtime.connection, &paths)
+            .expect("manual backup should create");
+        runtime
+            .connection
+            .execute(
+                "UPDATE projects SET name = 'After backup' WHERE id = 'restore-project'",
+                [],
+            )
+            .expect("project should change");
+
+        let safety = super::backup::restore_backup(
+            &mut runtime.connection,
+            &paths,
+            &backup.name,
+            super::LATEST_SCHEMA_VERSION,
+        )
+        .expect("backup should restore");
+        assert!(safety.is_file());
+        assert!(safety
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("pre-restore-")));
+        let restored: String = runtime
+            .connection
+            .query_row(
+                "SELECT name FROM projects WHERE id = 'restore-project'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("restored project should query");
+        assert_eq!(restored, "Before backup");
+
+        drop(runtime);
+        fs::remove_dir_all(selected).expect("test restore should clean");
     }
 }

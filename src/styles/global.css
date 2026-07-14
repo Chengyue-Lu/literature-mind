@@ -292,6 +292,9 @@ main.workspace-shell {
 .sidebar-empty strong { color: #c6cbd0; }
 .sidebar-secondary { margin-top: 22px; padding: 16px 6px 0; border-top: 1px solid #2b3034; }
 .sidebar-secondary p { margin: 8px 0 0; color: #737c83; font-size: 11px; line-height: 1.6; }
+.collection-tree { max-height: 230px; overflow: auto; margin: 9px -6px 0; }
+.collection-tree button { display: block; width: 100%; overflow: hidden; padding-top: 6px; padding-bottom: 6px; border: 0; border-radius: 0; color: #9ba5ab; background: transparent; font-size: 10px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.collection-tree button:hover { color: #cfdbd2; background: #202622; }
 
 .workspace-canvas { position: relative; min-width: 0; overflow: hidden; background-color: #101315; background-image: radial-gradient(#30373b 1px, transparent 1px); background-size: 22px 22px; }
 .workspace-error { position: absolute; z-index: 20; top: 12px; left: 50%; transform: translateX(-50%); max-width: 80%; padding: 9px 12px; border: 1px solid #854e4a; background: #2b1d1d; color: #e0b5b1; font-size: 12px; }
@@ -355,6 +358,13 @@ main.workspace-shell {
 .inspector-content dt { margin-top: 11px; color: #788188; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
 .inspector-content dd { margin: 4px 0 0; color: #c4c9cd; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .inspector-content > button { width: 100%; margin-top: 8px; }
+.inspector-content h3 { margin: 20px 0 8px; color: #aab3b8; font-size: 12px; }
+.backup-list { display: grid; gap: 6px; max-height: 220px; overflow: auto; }
+.backup-list article { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border: 1px solid #30373a; background: #171b1d; }
+.backup-list article div { min-width: 0; display: grid; gap: 3px; }
+.backup-list strong { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.backup-list small { color: #768087; font-size: 9px; }
+.backup-list button { padding: 5px 8px; font-size: 9px; }
 .inspector-field { display: grid; gap: 6px; margin-top: 13px; color: #899298; font-size: 10px; }
 .inspector-field select { width: 100%; padding: 8px; border: 1px solid #3c4449; color: #cbd0d4; background: #121517; }
 .inspector-modules { margin: 16px 0 0; padding: 9px; border: 1px solid #343b3f; }
@@ -474,6 +484,13 @@ button.danger:hover:not(:disabled) { background: #332120; }
 .info-panel dd { color: #c4cacf; font-size: 12px; line-height: 1.55; }
 .info-panel dd button { margin-left: 7px; padding: 3px 7px; font-size: 9px; }
 .info-panel h3 { margin: 0 0 9px; font-size: 14px; font-weight: 570; }
+.info-panel > .button-row { margin-bottom: 12px; }
+.rebind-candidates { display: grid; gap: 7px; margin: 12px 0 18px; }
+.rebind-candidates article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; padding: 10px; border: 1px solid #3a4145; background: #15191b; }
+.rebind-candidates article strong, .rebind-candidates article span, .rebind-candidates article small { grid-column: 1; }
+.rebind-candidates article span, .rebind-candidates article small { color: #818b91; font-size: 10px; }
+.rebind-candidates article button { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+.collection-filter-chip { display: flex; align-items: center; max-width: 340px; overflow: hidden; padding: 0 10px; border: 1px solid #415047; color: #a8bcae; background: #1b251f; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-row { display: block; width: 100%; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 
 .knowledge-panel { height: 100%; min-height: 430px; display: grid; grid-template-columns: minmax(310px, .9fr) minmax(360px, 1.1fr); gap: 16px; }

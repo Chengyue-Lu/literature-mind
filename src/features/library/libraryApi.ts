@@ -9,8 +9,12 @@ import type {
 import type { ProjectGraph } from "../../types/workspace";
 
 export const libraryApi = {
-  searchZotero: (query: string, projectId: string) =>
-    invoke<ZoteroSearchResult[]>("search_zotero", { query, projectId }),
+  searchZotero: (query: string, projectId: string, collectionKey?: string) =>
+    invoke<ZoteroSearchResult[]>("search_zotero", {
+      query,
+      projectId,
+      collectionKey: collectionKey ?? null,
+    }),
   importPaper: (input: ImportPaperInput) =>
     invoke<ImportedPaper>("import_zotero_paper", { input }),
   listAttachments: (paperId: string) =>

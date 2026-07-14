@@ -12,18 +12,24 @@ use crate::zotero::client::ZoteroClient;
 pub async fn search_zotero(
     query: String,
     project_id: String,
+    collection_key: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<ZoteroSearchResult>, String> {
     let mapping = state
         .with_runtime(|runtime| Ok(ensure_config(&runtime.paths.config)?.field_mapping))
         .map_err(|error| error.to_string())?;
     let client = ZoteroClient::new().map_err(|error| error.to_string())?;
-    let candidates = library_service::fetch_search_candidates(&client, &query, &mapping)
-        .await
-        .map_err(|error| {
-            state.log_error(&error.to_string());
-            error.to_string()
-        })?;
+    let candidates = library_service::fetch_search_candidates(
+        &client,
+        &query,
+        collection_key.as_deref(),
+        &mapping,
+    )
+    .await
+    .map_err(|error| {
+        state.log_error(&error.to_string());
+        error.to_string()
+    })?;
     state
         .with_runtime(|runtime| {
             library_service::enrich_search_results(

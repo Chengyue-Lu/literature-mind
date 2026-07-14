@@ -14,6 +14,8 @@ pub enum AppError {
     Migration(String),
     #[error("数据库备份失败：{0}")]
     Backup(String),
+    #[error("导出失败：{0}")]
+    Export(String),
     #[error("{context}：{source}")]
     Io {
         context: String,

@@ -6,6 +6,7 @@ import {
   createManualBackup,
   getAppStatus,
   listBackups,
+  restoreBackup,
 } from "../features/settings/appApi";
 import {
   checkZoteroConnection,
@@ -175,6 +176,21 @@ export function App() {
     }
   };
 
+  const handleRestoreBackup = async (backupName: string) => {
+    setDataRootBusy(true);
+    setDataRootError("");
+    try {
+      const status = await restoreBackup(backupName);
+      setAppStatus(status);
+      setBackupMessage(`已恢复 ${backupName}；恢复前状态已另存为安全备份。`);
+    } catch (error) {
+      setDataRootError(toErrorMessage(error));
+      throw error;
+    } finally {
+      setDataRootBusy(false);
+    }
+  };
+
   const handleRunProbe = async () => {
     setProbeState("loading");
     setProbeError("");
@@ -206,6 +222,7 @@ export function App() {
             void handleRunProbe();
           }}
           onManualBackup={handleManualBackup}
+          onRestoreBackup={handleRestoreBackup}
         />
 
         {probeOpen ? (

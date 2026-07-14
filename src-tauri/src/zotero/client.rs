@@ -94,6 +94,19 @@ impl ZoteroClient {
         self.get_url_json(url).await
     }
 
+    pub async fn collection_top(
+        &self,
+        collection_key: &str,
+        limit: u8,
+    ) -> Result<Vec<RawItem>, AppError> {
+        validate_item_key(collection_key)?;
+        self.get_json(&format!(
+            "/users/0/collections/{collection_key}/items/top?limit={}&format=json",
+            limit.clamp(1, 50)
+        ))
+        .await
+    }
+
     pub async fn item(&self, item_key: &str) -> Result<RawItem, AppError> {
         validate_item_key(item_key)?;
         self.get_json(&format!("/users/0/items/{item_key}?format=json"))
@@ -254,6 +267,29 @@ mod tests {
         assert!(request.contains("q=%E9%A3%9E%E8%89%87+%26+energy%2Fyear"));
         assert!(request.contains("qmode=everything"));
         assert!(request.contains("limit=25"));
+        assert!(!request.contains("POST "));
+        handle.join().expect("mock server should stop");
+    }
+
+    #[tokio::test]
+    async fn collection_top_uses_validated_read_only_endpoint() {
+        let (base_url, requests, handle) = spawn_mock_server(vec![MockResponse {
+            status: 200,
+            reason: "OK",
+            body: "[]",
+        }]);
+        let client = ZoteroClient::with_test_base_url(base_url).expect("client should build");
+        assert!(client.collection_top("../items", 50).await.is_err());
+        let items = client
+            .collection_top("COLL0001", 50)
+            .await
+            .expect("collection should parse");
+        assert!(items.is_empty());
+        let request = requests
+            .recv_timeout(Duration::from_secs(2))
+            .expect("request should be captured");
+        assert!(request
+            .starts_with("GET /api/users/0/collections/COLL0001/items/top?limit=50&format=json "));
         assert!(!request.contains("POST "));
         handle.join().expect("mock server should stop");
     }

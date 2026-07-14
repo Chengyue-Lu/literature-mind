@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
-import type { AppStatus } from "../../types/app";
+import type { AppStatus, BackupInfo } from "../../types/app";
 import type { ImportedPaper } from "../../types/library";
 import type { SearchResult } from "../../types/localSearch";
+import type { ZoteroCollectionItem } from "../../types/sync";
 import type { DetailTab } from "../knowledge/PaperDetailDialog";
 import type {
   GraphNode,
@@ -13,9 +14,15 @@ import type {
 import { GraphCanvas } from "../graph/GraphCanvas";
 import { ZoteroSearchDialog } from "../library/ZoteroSearchDialog";
 import { libraryApi } from "../library/libraryApi";
+import { syncApi } from "../library/syncApi";
 import { ModuleTree } from "../modules/ModuleTree";
 import { relationApi } from "../relations/relationApi";
 import { LocalSearchDialog } from "../search/LocalSearchDialog";
+import {
+  exportProjectJson,
+  exportProjectMarkdown,
+  listBackups,
+} from "../settings/appApi";
 import { workspaceApi } from "./workspaceApi";
 import {
   WorkspaceEditor,
@@ -31,6 +38,7 @@ interface WorkspaceProps {
   onRefreshZotero: () => Promise<void>;
   onOpenProbe: () => void;
   onManualBackup: () => Promise<void>;
+  onRestoreBackup: (backupName: string) => Promise<void>;
 }
 
 const PaperDetailDialog = lazy(() =>
@@ -56,6 +64,7 @@ export function Workspace({
   onRefreshZotero,
   onOpenProbe,
   onManualBackup,
+  onRestoreBackup,
 }: WorkspaceProps) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
@@ -65,6 +74,10 @@ export function Workspace({
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [selectedCollection, setSelectedCollection] = useState<ZoteroCollectionItem | null>(null);
+  const [collections, setCollections] = useState<ZoteroCollectionItem[]>([]);
+  const [backups, setBackups] = useState<BackupInfo[]>([]);
+  const [operationMessage, setOperationMessage] = useState("");
   const [localSearchOpen, setLocalSearchOpen] = useState(false);
   const [detailTarget, setDetailTarget] = useState<PaperDetailTarget | null>(null);
   const [externalExpanded, setExternalExpanded] = useState(false);
@@ -148,6 +161,20 @@ export function Workspace({
   useEffect(() => {
     void refreshCurrentWorkspace().catch((reason: unknown) => setError(String(reason)));
   }, [refreshCurrentWorkspace]);
+
+  useEffect(() => {
+    if (!zoteroConnected) {
+      setCollections([]);
+      return;
+    }
+    void syncApi.listCollections().then(setCollections).catch((reason) => setError(String(reason)));
+  }, [zoteroConnected]);
+
+  useEffect(() => {
+    if (settingsOpen) {
+      void listBackups().then(setBackups).catch((reason) => setError(String(reason)));
+    }
+  }, [settingsOpen, backupMessage]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -269,6 +296,71 @@ export function Workspace({
     });
   };
 
+  const refreshPaper = async (paperId: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await syncApi.refreshPaper(paperId);
+      setOperationMessage(result.message);
+      await refreshCurrentWorkspace();
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const refreshProject = async () => {
+    if (!currentProjectId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const report = await syncApi.refreshProject(currentProjectId);
+      setOperationMessage(
+        `刷新完成：${report.refreshed} 篇成功，${report.missing} 篇源缺失，${report.failed} 篇失败。`,
+      );
+      await refreshCurrentWorkspace();
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportCurrentProject = async (format: "json" | "md") => {
+    if (!currentProjectId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const exported = format === "json"
+        ? await exportProjectJson(currentProjectId)
+        : await exportProjectMarkdown(currentProjectId);
+      setOperationMessage(`已导出 ${exported.format.toUpperCase()}：${exported.path}`);
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restoreSelectedBackup = async (backup: BackupInfo) => {
+    if (!window.confirm(`恢复备份“${backup.name}”？当前数据库会先生成一份恢复前安全备份。`)) return;
+    if (!window.confirm("请再次确认：恢复会把当前数据库内容替换为所选时间点，应用将在完成后重新读取工作区。")) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onRestoreBackup(backup.name);
+      setOperationMessage(`已恢复 ${backup.name}`);
+      await refreshProjects();
+      await refreshCurrentWorkspace();
+      setBackups(await listBackups());
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <main className="workspace-shell">
       <header className="workspace-topbar">
@@ -301,7 +393,10 @@ export function Workspace({
           type="button"
           disabled={!currentProject || currentProject.status === "archived"}
           title={!zoteroConnected ? "Zotero 当前显示为离线；仍可点击后查看明确错误" : undefined}
-          onClick={() => setSearchOpen(true)}
+          onClick={() => {
+            setSelectedCollection(null);
+            setSearchOpen(true);
+          }}
         >
           添加 Zotero 文献
         </button>
@@ -396,7 +491,26 @@ export function Workspace({
 
           <div className="sidebar-secondary">
             <span className="eyebrow">Zotero collections</span>
-            <p>Collection 只读树将在 Phase 3 导入流程中接入。</p>
+            {collections.length ? (
+              <div className="collection-tree" aria-label="Zotero Collection 只读树">
+                {collections.map((collection) => (
+                  <button
+                    type="button"
+                    key={collection.key}
+                    title={collection.path}
+                    style={{ paddingLeft: `${12 + (collection.path.split(" / ").length - 1) * 14}px` }}
+                    onClick={() => {
+                      setSelectedCollection(collection);
+                      setSearchOpen(true);
+                    }}
+                  >
+                    {collection.name}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p>{zoteroConnected ? "正在读取 Collection…" : "连接 Zotero 后显示只读 Collection 树。"}</p>
+            )}
           </div>
         </aside>
 
@@ -461,6 +575,7 @@ export function Workspace({
               }}
               onOpenDetails={(paperId) => setDetailTarget({ paperId, initialTab: "info" })}
               onCreateRelation={(paperId) => setDetailTarget({ paperId, initialTab: "relations" })}
+              onRefreshPaper={refreshPaper}
               onOpenPdf={async (paperId) => {
                 try {
                   const attachments = await libraryApi.listAttachments(paperId);
@@ -505,6 +620,26 @@ export function Workspace({
                 创建手动备份
               </button>
               {backupMessage ? <div className="notice is-success">{backupMessage}</div> : null}
+              {operationMessage ? <div className="notice is-success">{operationMessage}</div> : null}
+              <h3>项目导出</h3>
+              <div className="button-row">
+                <button type="button" disabled={busy || !currentProjectId} onClick={() => void exportCurrentProject("json")}>导出 JSON</button>
+                <button className="secondary" type="button" disabled={busy || !currentProjectId} onClick={() => void exportCurrentProject("md")}>导出 Markdown</button>
+              </div>
+              <h3>恢复备份</h3>
+              <p className="muted">恢复前会自动保存当前数据库，且需要两次确认。</p>
+              <div className="backup-list">
+                {backups.map((backup) => (
+                  <article key={`${backup.kind}-${backup.name}`}>
+                    <div>
+                      <strong>{backup.name}</strong>
+                      <small>{backup.kind} · {(backup.sizeBytes / 1024).toFixed(1)} KB</small>
+                    </div>
+                    <button className="secondary" type="button" disabled={busy} onClick={() => void restoreSelectedBackup(backup)}>恢复</button>
+                  </article>
+                ))}
+                {!backups.length ? <span className="muted">暂无可恢复备份</span> : null}
+              </div>
               <button className="secondary full-width" type="button" onClick={onOpenProbe}>
                 打开只读 Zotero 技术探针
               </button>
@@ -587,6 +722,12 @@ export function Workspace({
               <button type="button" onClick={() => setDetailTarget({ paperId: selectedPaper.refId, initialTab: "info" })}>
                 打开文献详情
               </button>
+              <button className="secondary full-width" type="button" disabled={busy} onClick={() => void refreshPaper(selectedPaper.refId)}>
+                刷新 Zotero 元数据
+              </button>
+              {selectedPaper.sourceState === "missing" ? (
+                <p className="notice is-error">Zotero 源条目缺失，本地研究数据未删除。请在文献详情中人工重新绑定。</p>
+              ) : null}
             </div>
           ) : selectedModule ? (
             <div className="inspector-content">
@@ -654,6 +795,15 @@ export function Workspace({
               <button
                 className="secondary full-width"
                 type="button"
+                disabled={busy || !zoteroConnected}
+                onClick={() => void refreshProject()}
+              >
+                刷新当前项目的 Zotero 元数据
+              </button>
+              {operationMessage ? <div className="notice is-success">{operationMessage}</div> : null}
+              <button
+                className="secondary full-width"
+                type="button"
                 disabled={busy || currentProject.status === "archived"}
                 onClick={() => void archiveCurrentProject()}
               >
@@ -699,7 +849,11 @@ export function Workspace({
         <ZoteroSearchDialog
           project={currentProject}
           modules={modules}
-          onClose={() => setSearchOpen(false)}
+          initialCollection={selectedCollection}
+          onClose={() => {
+            setSearchOpen(false);
+            setSelectedCollection(null);
+          }}
           onImported={async (paper: ImportedPaper) => {
             await refreshProjects(currentProject.id);
             await refreshCurrentWorkspace();

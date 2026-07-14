@@ -5,12 +5,101 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 use crate::models::library::PaperAttachment;
+use crate::models::sync::RefreshTarget;
 use crate::zotero::parser::LibraryPaperData;
 
 pub struct LocalPaperStatus {
     pub paper_id: Option<String>,
     pub in_current_project: bool,
     pub other_project_count: i64,
+}
+
+pub fn refresh_target(connection: &Connection, paper_id: &str) -> Result<RefreshTarget, AppError> {
+    connection
+        .query_row(
+            "SELECT id, zotero_item_key FROM papers WHERE id = ?1",
+            params![paper_id],
+            |row| {
+                Ok(RefreshTarget {
+                    paper_id: row.get(0)?,
+                    item_key: row.get(1)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("文献 {paper_id}")))
+}
+
+pub fn project_refresh_targets(
+    connection: &Connection,
+    project_id: &str,
+) -> Result<Vec<RefreshTarget>, AppError> {
+    let mut statement = connection.prepare(
+        "SELECT p.id, p.zotero_item_key
+         FROM project_papers pp JOIN papers p ON p.id = pp.paper_id
+         WHERE pp.project_id = ?1 ORDER BY p.title",
+    )?;
+    let rows = statement.query_map(params![project_id], |row| {
+        Ok(RefreshTarget {
+            paper_id: row.get(0)?,
+            item_key: row.get(1)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn paper_rebind_metadata(
+    connection: &Connection,
+    paper_id: &str,
+) -> Result<(String, String, Option<i64>), AppError> {
+    connection
+        .query_row(
+            "SELECT title, doi, year FROM papers WHERE id = ?1",
+            params![paper_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("文献 {paper_id}")))
+}
+
+pub fn mark_paper_missing(
+    connection: &Connection,
+    paper_id: &str,
+    now: &str,
+) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "UPDATE papers SET source_state = 'missing', refreshed_at = ?2 WHERE id = ?1",
+        params![paper_id, now],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("文献 {paper_id}")));
+    }
+    Ok(())
+}
+
+pub fn rebind_item_key(
+    connection: &Connection,
+    paper_id: &str,
+    new_item_key: &str,
+) -> Result<(), AppError> {
+    let conflict: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM papers WHERE id <> ?1 AND zotero_item_key = ?2)",
+        params![paper_id, new_item_key],
+        |row| row.get(0),
+    )?;
+    if conflict {
+        return Err(AppError::Validation(
+            "该 Zotero 条目已绑定到另一条本地文献".to_string(),
+        ));
+    }
+    let changed = connection.execute(
+        "UPDATE papers SET zotero_item_key = ?2 WHERE id = ?1",
+        params![paper_id, new_item_key],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("文献 {paper_id}")));
+    }
+    Ok(())
 }
 
 pub fn local_paper_status(
