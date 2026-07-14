@@ -255,7 +255,7 @@ pub fn parse_library_paper(
         volume: string_field(&item.data, "volume"),
         issue: string_field(&item.data, "issue"),
         pages: string_field(&item.data, "pages"),
-        doi: string_field(&item.data, "DOI"),
+        doi: normalize_doi(&string_field(&item.data, "DOI")),
         url: string_field(&item.data, "url"),
         abstract_note: string_field(&item.data, "abstractNote"),
         creators_display,
@@ -505,6 +505,26 @@ fn parse_year(value: &str) -> Option<u16> {
         .and_then(|year| year.parse::<u16>().ok())
 }
 
+fn normalize_doi(value: &str) -> String {
+    let trimmed = value.trim();
+    let without_prefix = [
+        "https://doi.org/",
+        "http://doi.org/",
+        "https://dx.doi.org/",
+        "http://dx.doi.org/",
+        "doi:",
+    ]
+    .iter()
+    .find_map(|prefix| {
+        trimmed
+            .get(..prefix.len())
+            .filter(|head| head.eq_ignore_ascii_case(prefix))
+            .map(|_| &trimmed[prefix.len()..])
+    })
+    .unwrap_or(trimmed);
+    without_prefix.trim().to_ascii_lowercase()
+}
+
 fn note_preview(html: &str) -> String {
     let mut text = String::with_capacity(html.len());
     let mut in_tag = false;
@@ -565,8 +585,9 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        build_collection_index, collection_path, find_metric, parse_library_paper,
-        parse_probe_paper, RawCollection, RawItem, IMPACT_FACTOR_PATTERNS, QUARTILE_PATTERNS,
+        build_collection_index, collection_path, find_metric, normalize_doi, parse_library_paper,
+        parse_probe_paper, parse_year, RawCollection, RawItem, IMPACT_FACTOR_PATTERNS,
+        QUARTILE_PATTERNS,
     };
     use crate::config::AppConfig;
 
@@ -585,6 +606,17 @@ mod tests {
                 .value,
             "Q1"
         );
+    }
+
+    #[test]
+    fn normalizes_doi_urls_and_extracts_year_from_free_text() {
+        assert_eq!(
+            normalize_doi(" HTTPS://doi.org/10.1000/ABC.Def "),
+            "10.1000/abc.def"
+        );
+        assert_eq!(normalize_doi("doi: 10.5555/Test"), "10.5555/test");
+        assert_eq!(parse_year("Spring 2026 online"), Some(2026));
+        assert_eq!(parse_year("undated"), None);
     }
 
     #[test]

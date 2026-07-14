@@ -113,3 +113,14 @@ Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra
 - 备份恢复测试使用真实 SQLite 文件完成备份、修改、恢复和恢复后查询，并确认自动创建 `pre-restore-*` 安全备份。
 - Vitest：7 个文件、11 个测试通过；TypeScript strict 与 Vite 生产构建通过；主入口约 240.73 kB / gzip 74.51 kB。
 - 项目使用自身真实 `node_modules`，原目录联接已按用户授权移除；未安装或升级全局 Node、pnpm、Rust 或系统组件。
+
+## Phase 9 最终验证
+
+- Rust 测试总数增至 50，全部通过；严格 Clippy 零警告。新增 DOI 规范化/自由文本年份、跨项目成员属性隔离和 1000 节点/2000 边 SQLite 图谱预算测试。
+- 大图数据库查询约 9.98 ms，1000 个位置使用单事务 prepared statement 保存并重新加载约 12.57 ms。
+- Vitest：7 个文件、14 个测试通过；1000 文献节点 + 2000 边 preset 图模型、拖线最近目标、字段映射展示和文献项目页均有覆盖。
+- 前端规模测试断言构图低于 2 秒、1000 次位置帧更新低于 1 秒、增量 RSS 低于 250 MB；本次目标文件总耗时约 56 ms。
+- 5000 文献 + 20000 知识文档搜索测试继续通过 150 ms 预算。
+- 全新目录 release EXE 在 527 ms 出现可响应窗口，空工作区工作集约 23 MB；第二实例 48 ms 内 code 0 退出。
+- `pnpm tauri build` 生成 15,022,080 byte release EXE 和 5,111,466 byte current-user NSIS 安装包。
+- 最终 `pnpm lint`、`pnpm test`、`pnpm build`、`cargo fmt`、严格 Clippy、全部 Rust 测试和 diff whitespace 检查通过。

@@ -17,6 +17,25 @@ export function nodeColor(node: GraphNode): string {
   return MODULE_COLORS[node.colorKeys[0] ?? "default"] ?? "#858c92";
 }
 
+export function nearestPaperTarget(
+  sourceId: string,
+  position: { x: number; y: number },
+  candidates: Array<{ id: string; x: number; y: number }>,
+  radius = 110,
+): string | null {
+  let nearestId: string | null = null;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  for (const candidate of candidates) {
+    if (candidate.id === sourceId) continue;
+    const distance = Math.hypot(candidate.x - position.x, candidate.y - position.y);
+    if (distance <= radius && distance < nearestDistance) {
+      nearestId = candidate.id;
+      nearestDistance = distance;
+    }
+  }
+  return nearestId;
+}
+
 export function graphElements(graph: ProjectGraph): cytoscape.ElementDefinition[] {
   const nodes: cytoscape.ElementDefinition[] = graph.nodes.map((node) => {
     const flags = node.nodeType === "paper"

@@ -5,13 +5,14 @@ use uuid::Uuid;
 
 use crate::data_root::DataPaths;
 use crate::db::{initialize_database, DatabaseRuntime};
-use crate::models::knowledge::{KnowledgeEntryInput, NoteInput};
+use crate::models::knowledge::{KnowledgeEntryInput, NoteInput, UpdatePaperProjectInput};
 
 use super::knowledge_service::{
     create_knowledge_entry, create_note, delete_note, get_paper_info, list_knowledge_entries,
-    list_notes, promote_knowledge_entry, reorder_knowledge_entries, update_note,
+    list_notes, list_paper_projects, promote_knowledge_entry, reorder_knowledge_entries,
+    update_note, update_paper_project,
 };
-use super::workspace_service::{create_project, get_project_graph};
+use super::workspace_service::{create_module, create_project, get_project_graph, ModuleInput};
 
 fn runtime(
     name: &str,
@@ -208,6 +209,71 @@ fn zotero_notes_are_exposed_read_only_in_paper_info() {
     let info = get_paper_info(&database.connection, paper_id).expect("paper info should load");
     assert_eq!(info.zotero_notes.len(), 1);
     assert_eq!(info.zotero_notes[0].plain_text, "只读");
+    drop(database);
+    fs::remove_dir_all(selected).expect("test root should clean");
+}
+
+#[test]
+fn paper_projects_list_all_memberships_and_only_update_selected_membership() {
+    let (selected, paths, mut database, project_id, paper_id) = runtime("paper-projects");
+    let module = create_module(
+        &mut database.connection,
+        &paths,
+        ModuleInput {
+            project_id: project_id.clone(),
+            parent_id: None,
+            name: "目标模块".to_string(),
+            description: String::new(),
+            color_key: "sage".to_string(),
+        },
+    )
+    .expect("module should create");
+    let other = create_project(
+        &mut database.connection,
+        &paths,
+        "另一项目".to_string(),
+        String::new(),
+    )
+    .expect("other project should create");
+    database.connection.execute(
+        "INSERT INTO project_papers(project_id, paper_id, importance, project_role, added_at, updated_at)
+         VALUES (?1, ?2, 2, 'review', 'now', 'now')",
+        params![other.id, paper_id],
+    ).expect("other membership should insert");
+
+    let updated = update_paper_project(
+        &mut database.connection,
+        &paths,
+        UpdatePaperProjectInput {
+            paper_id: paper_id.clone(),
+            project_id: project_id.clone(),
+            importance: 5,
+            project_role: "core".to_string(),
+            module_ids: vec![module.id.clone()],
+        },
+    )
+    .expect("membership should update");
+    assert_eq!(updated.len(), 2);
+    let current = updated
+        .iter()
+        .find(|value| value.project_id == project_id)
+        .expect("current project should list");
+    assert_eq!(current.importance, 5);
+    assert_eq!(current.project_role, "core");
+    assert_eq!(current.module_ids, [module.id]);
+    let untouched = updated
+        .iter()
+        .find(|value| value.project_id == other.id)
+        .expect("other project should list");
+    assert_eq!(untouched.importance, 2);
+    assert_eq!(untouched.project_role, "review");
+    assert_eq!(
+        list_paper_projects(&database.connection, paper_id)
+            .expect("memberships should reload")
+            .len(),
+        2
+    );
+
     drop(database);
     fs::remove_dir_all(selected).expect("test root should clean");
 }

@@ -1,7 +1,9 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::AppError;
-use crate::models::knowledge::{KnowledgeEntry, Note, PaperInfo, ZoteroNote};
+use crate::models::knowledge::{
+    KnowledgeEntry, Note, PaperInfo, PaperProjectMembership, ZoteroNote,
+};
 use crate::repositories::library_repository;
 
 pub fn get_paper_info(connection: &Connection, paper_id: &str) -> Result<PaperInfo, AppError> {
@@ -9,7 +11,8 @@ pub fn get_paper_info(connection: &Connection, paper_id: &str) -> Result<PaperIn
         .query_row(
             "SELECT id, item_type, title, short_title, creators_display, year,
                     publication_title, impact_factor_value, impact_factor_year,
-                    journal_quartile, doi, url, abstract_note, zotero_item_key,
+                    journal_quartile, extra_raw, journal_metric_raw,
+                    doi, url, abstract_note, zotero_item_key,
                     collections_json, tags_json, zotero_date_modified,
                     refreshed_at, source_state
              FROM papers WHERE id = ?1",
@@ -32,9 +35,11 @@ pub fn get_paper_info(connection: &Connection, paper_id: &str) -> Result<PaperIn
                     row.get::<_, String>(13)?,
                     row.get::<_, String>(14)?,
                     row.get::<_, String>(15)?,
-                    row.get::<_, Option<String>>(16)?,
+                    row.get::<_, String>(16)?,
                     row.get::<_, String>(17)?,
-                    row.get::<_, String>(18)?,
+                    row.get::<_, Option<String>>(18)?,
+                    row.get::<_, String>(19)?,
+                    row.get::<_, String>(20)?,
                 ))
             },
         )
@@ -66,18 +71,86 @@ pub fn get_paper_info(connection: &Connection, paper_id: &str) -> Result<PaperIn
         impact_factor_value: base.7,
         impact_factor_year: base.8,
         journal_quartile: base.9,
-        doi: base.10,
-        url: base.11,
-        abstract_note: base.12,
-        zotero_item_key: base.13,
-        collections_json: base.14,
-        tags_json: base.15,
-        zotero_date_modified: base.16,
-        refreshed_at: base.17,
-        source_state: base.18,
+        extra_raw: base.10,
+        journal_metric_raw: base.11,
+        doi: base.12,
+        url: base.13,
+        abstract_note: base.14,
+        zotero_item_key: base.15,
+        collections_json: base.16,
+        tags_json: base.17,
+        zotero_date_modified: base.18,
+        refreshed_at: base.19,
+        source_state: base.20,
         attachments: library_repository::list_attachments(connection, paper_id)?,
         zotero_notes,
     })
+}
+
+pub fn list_paper_projects(
+    connection: &Connection,
+    paper_id: &str,
+) -> Result<Vec<PaperProjectMembership>, AppError> {
+    let mut statement = connection.prepare(
+        "SELECT p.id, p.name, p.status, pp.importance, pp.project_role
+         FROM project_papers pp JOIN projects p ON p.id = pp.project_id
+         WHERE pp.paper_id = ?1 ORDER BY p.status, p.sort_order, p.created_at",
+    )?;
+    let rows = statement.query_map(params![paper_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, String>(4)?,
+        ))
+    })?;
+    let mut output = Vec::new();
+    for row in rows {
+        let (project_id, project_name, project_status, importance, project_role) = row?;
+        let mut modules = connection.prepare(
+            "SELECT m.id, m.name FROM project_paper_modules ppm
+             JOIN modules m ON m.id = ppm.module_id
+             WHERE ppm.project_id = ?1 AND ppm.paper_id = ?2
+             ORDER BY m.sort_order, m.created_at",
+        )?;
+        let module_rows = modules.query_map(params![project_id, paper_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let module_pairs = module_rows.collect::<Result<Vec<_>, _>>()?;
+        output.push(PaperProjectMembership {
+            project_id,
+            project_name,
+            project_status,
+            importance,
+            project_role,
+            module_ids: module_pairs.iter().map(|value| value.0.clone()).collect(),
+            module_names: module_pairs.into_iter().map(|value| value.1).collect(),
+        });
+    }
+    Ok(output)
+}
+
+pub fn update_paper_project(
+    connection: &Connection,
+    paper_id: &str,
+    project_id: &str,
+    importance: i64,
+    project_role: &str,
+    module_ids: &[String],
+    now: &str,
+) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "UPDATE project_papers SET importance = ?3, project_role = ?4, updated_at = ?5
+         WHERE project_id = ?1 AND paper_id = ?2",
+        params![project_id, paper_id, importance, project_role, now],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!(
+            "文献 {paper_id} 在项目 {project_id} 中的成员关系"
+        )));
+    }
+    library_repository::replace_project_modules(connection, project_id, paper_id, module_ids)
 }
 
 pub fn list_knowledge_entries(

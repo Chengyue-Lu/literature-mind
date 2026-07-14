@@ -30,17 +30,18 @@ interface RelationsPanelProps {
   paperId: string;
   projectId: string | null;
   focusedRelationId?: string;
+  initialTargetId?: string;
   onGraphChanged: () => Promise<void>;
   onNavigate: (paperId: string, external: boolean) => Promise<void>;
   onError: (error: string) => void;
 }
 
-export function RelationsPanel({ paperId, projectId, focusedRelationId, onGraphChanged, onNavigate, onError }: RelationsPanelProps) {
+export function RelationsPanel({ paperId, projectId, focusedRelationId, initialTargetId, onGraphChanged, onNavigate, onError }: RelationsPanelProps) {
   const [relations, setRelations] = useState<PaperRelation[]>([]);
   const [papers, setPapers] = useState<RelationPaper[]>([]);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<PaperRelation | null>(null);
-  const [targetId, setTargetId] = useState("");
+  const [targetId, setTargetId] = useState(initialTargetId ?? "");
   const [direction, setDirection] = useState<"outgoing" | "incoming">("outgoing");
   const [relationClass, setRelationClass] = useState<RelationClass>("citation");
   const [relationType, setRelationType] = useState("cites");

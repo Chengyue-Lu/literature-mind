@@ -6,11 +6,73 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::db::{now_utc, prepare_write};
 use crate::error::AppError;
-use crate::models::knowledge::{KnowledgeEntry, KnowledgeEntryInput, Note, NoteInput, PaperInfo};
+use crate::models::knowledge::{
+    KnowledgeEntry, KnowledgeEntryInput, Note, NoteInput, PaperInfo, PaperProjectMembership,
+    UpdatePaperProjectInput,
+};
 use crate::repositories::knowledge_repository as repository;
+use crate::repositories::workspace_repository;
 
 pub fn get_paper_info(connection: &Connection, paper_id: String) -> Result<PaperInfo, AppError> {
     repository::get_paper_info(connection, &paper_id)
+}
+
+pub fn list_paper_projects(
+    connection: &Connection,
+    paper_id: String,
+) -> Result<Vec<PaperProjectMembership>, AppError> {
+    repository::get_paper_info(connection, &paper_id)?;
+    repository::list_paper_projects(connection, &paper_id)
+}
+
+pub fn update_paper_project(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    input: UpdatePaperProjectInput,
+) -> Result<Vec<PaperProjectMembership>, AppError> {
+    if !(1..=5).contains(&input.importance) {
+        return Err(AppError::Validation("项目重要度必须为 1–5".to_string()));
+    }
+    const ROLES: &[&str] = &[
+        "core",
+        "supporting",
+        "review",
+        "method",
+        "data",
+        "validation",
+        "comparison",
+        "candidate",
+    ];
+    if !ROLES.contains(&input.project_role.as_str()) {
+        return Err(AppError::Validation(format!(
+            "未知项目角色 {}",
+            input.project_role
+        )));
+    }
+    let unique = input.module_ids.iter().collect::<HashSet<_>>();
+    if unique.len() != input.module_ids.len() {
+        return Err(AppError::Validation("目标模块不能重复".to_string()));
+    }
+    for module_id in &input.module_ids {
+        if workspace_repository::module_project_id(connection, module_id)? != input.project_id {
+            return Err(AppError::Validation(format!(
+                "模块 {module_id} 不属于当前项目"
+            )));
+        }
+    }
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::update_paper_project(
+        &transaction,
+        &input.paper_id,
+        &input.project_id,
+        input.importance,
+        &input.project_role,
+        &input.module_ids,
+        &now_utc(),
+    )?;
+    transaction.commit()?;
+    repository::list_paper_projects(connection, &input.paper_id)
 }
 
 pub fn list_knowledge_entries(

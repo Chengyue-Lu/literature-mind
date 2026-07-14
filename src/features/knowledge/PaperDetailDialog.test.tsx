@@ -1,14 +1,17 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Note, PaperInfo } from "../../types/knowledge";
+import type { Note, PaperInfo, PaperProjectMembership } from "../../types/knowledge";
 import { knowledgeApi } from "./knowledgeApi";
+import { workspaceApi } from "../projects/workspaceApi";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { PaperDetailDialog } from "./PaperDetailDialog";
 
 vi.mock("./knowledgeApi", () => ({
   knowledgeApi: {
     getPaperInfo: vi.fn(),
+    listPaperProjects: vi.fn(),
+    updatePaperProject: vi.fn(),
     listEntries: vi.fn(),
     listNotes: vi.fn(),
     createEntry: vi.fn(),
@@ -20,6 +23,14 @@ vi.mock("./knowledgeApi", () => ({
     updateNote: vi.fn(),
     deleteNote: vi.fn(),
   },
+}));
+
+vi.mock("../projects/workspaceApi", () => ({
+  workspaceApi: { listModules: vi.fn() },
+}));
+
+vi.mock("../library/syncApi", () => ({
+  syncApi: { refreshPaper: vi.fn(() => new Promise(() => {})) },
 }));
 
 const note: Note = {
@@ -45,6 +56,8 @@ const info: PaperInfo = {
   impactFactorValue: "5.2",
   impactFactorYear: "2025",
   journalQuartile: "Q1",
+  extraRaw: "IF: 5.2\nJCR: Q1",
+  journalMetricRaw: "IF: 5.2\nJCR: Q1",
   doi: "10.1000/test",
   url: "https://example.test",
   abstractNote: "摘要",
@@ -68,6 +81,8 @@ beforeEach(() => {
   vi.mocked(knowledgeApi.getPaperInfo).mockResolvedValue(info);
   vi.mocked(knowledgeApi.listEntries).mockResolvedValue([]);
   vi.mocked(knowledgeApi.listNotes).mockResolvedValue([note]);
+  vi.mocked(knowledgeApi.listPaperProjects).mockResolvedValue([]);
+  vi.mocked(workspaceApi.listModules).mockResolvedValue([]);
   vi.mocked(knowledgeApi.updateNote).mockImplementation(async (_id, parentNoteId, title, contentMd) => ({
     ...note,
     parentNoteId,
@@ -82,6 +97,15 @@ test("renders Markdown and basic math without enabling raw HTML", () => {
 
   expect(screen.getByText("结论").tagName).toBe("STRONG");
   expect(container.querySelector(".katex")).toBeInTheDocument();
+});
+
+test("shows raw Extra and final values in the read-only field mapping test", async () => {
+  render(<PaperDetailDialog paperId="paper-1" currentProjectId="project-1" onClose={vi.fn()} onGraphChanged={vi.fn()} onNavigateRelation={vi.fn()} />);
+  await screen.findByRole("heading", { name: "测试文献" });
+  fireEvent.click(screen.getByText("字段映射测试（只读）"));
+  expect(screen.getAllByText("IF: 5.2", { exact: false }).length).toBeGreaterThanOrEqual(1);
+  expect(screen.getByText("5.2", { selector: "dd" })).toBeInTheDocument();
+  expect(screen.getByText("Q1", { selector: "dd" })).toBeInTheDocument();
 });
 
 test("autosaves local notes after 600 ms and keeps Zotero notes read-only", async () => {
@@ -130,4 +154,29 @@ test("opens the exact knowledge entry requested by a search result", async () =>
 
   expect(await screen.findByDisplayValue("搜索命中的具体正文")).toBeInTheDocument();
   expect(screen.getByDisplayValue("定位结论")).toBeInTheDocument();
+});
+
+test("lists every project membership and edits only the current project", async () => {
+  const memberships: PaperProjectMembership[] = [
+    { projectId: "project-1", projectName: "当前项目", projectStatus: "active", importance: 3, projectRole: "supporting", moduleIds: [], moduleNames: [] },
+    { projectId: "project-2", projectName: "其他项目", projectStatus: "active", importance: 2, projectRole: "review", moduleIds: [], moduleNames: [] },
+  ];
+  vi.mocked(knowledgeApi.listPaperProjects).mockResolvedValue(memberships);
+  vi.mocked(knowledgeApi.updatePaperProject).mockResolvedValue([{ ...memberships[0]!, importance: 5 }, memberships[1]!]);
+  vi.mocked(workspaceApi.listModules).mockResolvedValue([{
+    id: "module-1", projectId: "project-1", parentId: null, name: "方法模块",
+    description: "", colorKey: "sage", sortOrder: 0, createdAt: "now", updatedAt: "now",
+  }]);
+  render(<PaperDetailDialog paperId="paper-1" currentProjectId="project-1" onClose={vi.fn()} onGraphChanged={vi.fn()} onNavigateRelation={vi.fn()} />);
+  await screen.findByRole("heading", { name: "测试文献" });
+  fireEvent.click(screen.getByRole("button", { name: "项目" }));
+  expect(await screen.findByText("当前项目", { selector: "strong" })).toBeInTheDocument();
+  expect(screen.getByText("其他项目", { selector: "strong" })).toBeInTheDocument();
+  const importance = screen.getAllByLabelText("重要度")[0]!;
+  fireEvent.change(importance, { target: { value: "5" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存当前项目属性" }));
+  await waitFor(() => expect(knowledgeApi.updatePaperProject).toHaveBeenCalledWith({
+    paperId: "paper-1", projectId: "project-1", importance: 5,
+    projectRole: "supporting", moduleIds: [],
+  }));
 });

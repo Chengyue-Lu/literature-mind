@@ -1,7 +1,9 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::AppError;
-use crate::models::workspace::{GraphEdge, GraphNode, GraphView, Module, Project, ProjectGraph};
+use crate::models::workspace::{
+    GraphEdge, GraphNode, GraphView, Module, NodePositionInput, Project, ProjectGraph,
+};
 use crate::repositories::relation_repository;
 
 pub fn list_projects(connection: &Connection) -> Result<Vec<Project>, AppError> {
@@ -491,23 +493,32 @@ pub fn delete_module_tree(connection: &Connection, id: &str) -> Result<(), AppEr
     Ok(())
 }
 
-pub fn update_node_position(
+pub fn update_node_positions(
     connection: &Connection,
     project_id: &str,
-    node_type: &str,
-    ref_id: &str,
-    x: f64,
-    y: f64,
+    positions: &[NodePositionInput],
     now: &str,
 ) -> Result<(), AppError> {
-    let changed = connection.execute(
+    let mut statement = connection.prepare_cached(
         "UPDATE graph_nodes
          SET x = ?4, y = ?5, updated_at = ?6
          WHERE project_id = ?1 AND node_type = ?2 AND node_ref_id = ?3",
-        params![project_id, node_type, ref_id, x, y, now],
     )?;
-    if changed == 0 {
-        return Err(AppError::NotFound(format!("图谱节点 {node_type}:{ref_id}")));
+    for position in positions {
+        let changed = statement.execute(params![
+            project_id,
+            position.node_type,
+            position.ref_id,
+            position.x,
+            position.y,
+            now
+        ])?;
+        if changed == 0 {
+            return Err(AppError::NotFound(format!(
+                "图谱节点 {}:{}",
+                position.node_type, position.ref_id
+            )));
+        }
     }
     Ok(())
 }

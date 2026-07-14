@@ -1,6 +1,9 @@
 use tauri::State;
 
-use crate::models::knowledge::{KnowledgeEntry, KnowledgeEntryInput, Note, NoteInput, PaperInfo};
+use crate::models::knowledge::{
+    KnowledgeEntry, KnowledgeEntryInput, Note, NoteInput, PaperInfo, PaperProjectMembership,
+    UpdatePaperProjectInput,
+};
 use crate::services::knowledge_service;
 use crate::state::{AppRuntime, AppState};
 
@@ -11,6 +14,29 @@ pub fn get_paper_info(paper_id: String, state: State<'_, AppState>) -> Result<Pa
             knowledge_service::get_paper_info(&runtime.database.connection, paper_id)
         })
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn list_paper_projects(
+    paper_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<PaperProjectMembership>, String> {
+    state
+        .with_runtime(|runtime| {
+            knowledge_service::list_paper_projects(&runtime.database.connection, paper_id)
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn update_paper_project(
+    input: UpdatePaperProjectInput,
+    state: State<'_, AppState>,
+) -> Result<Vec<PaperProjectMembership>, String> {
+    write(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        knowledge_service::update_paper_project(&mut runtime.database.connection, &paths, input)
+    })
 }
 
 #[tauri::command]

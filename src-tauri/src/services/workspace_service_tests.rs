@@ -1,5 +1,7 @@
 use std::fs;
+use std::time::{Duration, Instant};
 
+use rusqlite::{params, TransactionBehavior};
 use uuid::Uuid;
 
 use crate::data_root::DataPaths;
@@ -225,4 +227,109 @@ fn archives_project_without_deleting_it() {
     );
     drop(database);
     fs::remove_dir_all(selected).expect("test archive should clean");
+}
+
+#[test]
+fn thousand_node_two_thousand_edge_graph_loads_and_batch_saves_within_budget() {
+    let (selected, paths, mut database) = test_runtime("large-graph");
+    let project = create_project(
+        &mut database.connection,
+        &paths,
+        "千节点项目".to_string(),
+        String::new(),
+    )
+    .expect("project should create");
+    let transaction = database
+        .connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .expect("fixture transaction should start");
+    {
+        let mut paper = transaction.prepare_cached(
+            "INSERT INTO papers(id, zotero_item_key, item_type, title, imported_at, refreshed_at)
+             VALUES (?1, ?2, 'journalArticle', ?3, 'now', 'now')"
+        ).expect("paper statement should prepare");
+        let mut membership = transaction.prepare_cached(
+            "INSERT INTO project_papers(project_id, paper_id, importance, project_role, added_at, updated_at)
+             VALUES (?1, ?2, 3, 'supporting', 'now', 'now')"
+        ).expect("membership statement should prepare");
+        let mut node = transaction
+            .prepare_cached(
+                "INSERT INTO graph_nodes(project_id, node_type, node_ref_id, x, y, updated_at)
+             VALUES (?1, 'paper', ?2, ?3, ?4, 'now')",
+            )
+            .expect("node statement should prepare");
+        for index in 0..1000 {
+            let paper_id = format!("perf-paper-{index:04}");
+            paper
+                .execute(params![
+                    paper_id,
+                    format!("P{index:07}"),
+                    format!("性能文献 {index}")
+                ])
+                .expect("paper should insert");
+            membership
+                .execute(params![project.id, paper_id])
+                .expect("membership should insert");
+            node.execute(params![
+                project.id,
+                paper_id,
+                (index % 40) as f64 * 80.0,
+                (index / 40) as f64 * 80.0
+            ])
+            .expect("node should insert");
+        }
+        let mut relation = transaction
+            .prepare_cached(
+                "INSERT INTO paper_relations(
+               id, relation_class, relation_type, source_paper_id, target_paper_id,
+               created_at, updated_at
+             ) VALUES (?1, 'intellectual', 'supports', ?2, ?3, 'now', 'now')",
+            )
+            .expect("relation statement should prepare");
+        for index in 0..1000 {
+            relation
+                .execute(params![
+                    format!("perf-relation-{index:04}"),
+                    format!("perf-paper-{index:04}"),
+                    format!("perf-paper-{:04}", (index + 1) % 1000),
+                ])
+                .expect("relation should insert");
+        }
+    }
+    transaction.commit().expect("fixture should commit");
+
+    let load_started = Instant::now();
+    let graph = workspace_service::get_project_graph(&database.connection, project.id.clone())
+        .expect("large graph should load");
+    let load_elapsed = load_started.elapsed();
+    assert_eq!(graph.nodes.len(), 1001);
+    assert_eq!(graph.edges.len(), 2000);
+    assert!(
+        load_elapsed < Duration::from_millis(1500),
+        "graph load took {load_elapsed:?}"
+    );
+
+    let positions = (0..1000)
+        .map(|index| NodePositionInput {
+            node_type: "paper".to_string(),
+            ref_id: format!("perf-paper-{index:04}"),
+            x: index as f64,
+            y: index as f64 / 2.0,
+        })
+        .collect();
+    let save_started = Instant::now();
+    let saved = save_node_positions(&mut database.connection, &paths, project.id, positions)
+        .expect("batch positions should save");
+    let save_elapsed = save_started.elapsed();
+    assert_eq!(saved.nodes.len(), 1001);
+    assert!(
+        save_elapsed < Duration::from_millis(1500),
+        "batch save and reload took {save_elapsed:?}"
+    );
+    eprintln!(
+        "1000-node/2000-edge graph load={load_elapsed:?}, batch-save-and-reload={save_elapsed:?}"
+    );
+
+    drop(database);
+    fs::remove_dir_all(selected).expect("large graph test should clean");
 }

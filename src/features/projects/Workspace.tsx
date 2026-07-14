@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { AppStatus, BackupInfo } from "../../types/app";
 import type { ImportedPaper } from "../../types/library";
@@ -54,6 +54,7 @@ interface PaperDetailTarget {
   paperId: string;
   initialTab: DetailTab;
   focusEntityId?: string;
+  initialRelationTargetId?: string;
 }
 
 export function Workspace({
@@ -83,6 +84,7 @@ export function Workspace({
   const [externalExpanded, setExternalExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const backgroundCheckedProjects = useRef(new Set<string>());
 
   const currentProject = useMemo(
     () => projects.find((project) => project.id === currentProjectId) ?? null,
@@ -175,6 +177,20 @@ export function Workspace({
       void listBackups().then(setBackups).catch((reason) => setError(String(reason)));
     }
   }, [settingsOpen, backupMessage]);
+
+  useEffect(() => {
+    if (!zoteroConnected || !currentProjectId || backgroundCheckedProjects.current.has(currentProjectId)) return;
+    backgroundCheckedProjects.current.add(currentProjectId);
+    const projectId = currentProjectId;
+    const timer = window.setTimeout(() => {
+      void syncApi.refreshProject(projectId)
+        .then(() => refreshCurrentWorkspace())
+        .catch(() => {
+          // Background freshness checks never block the local-first workspace.
+        });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [currentProjectId, refreshCurrentWorkspace, zoteroConnected]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -575,6 +591,11 @@ export function Workspace({
               }}
               onOpenDetails={(paperId) => setDetailTarget({ paperId, initialTab: "info" })}
               onCreateRelation={(paperId) => setDetailTarget({ paperId, initialTab: "relations" })}
+              onCreateRelationBetween={(sourcePaperId, targetPaperId) => setDetailTarget({
+                paperId: sourcePaperId,
+                initialTab: "relations",
+                initialRelationTargetId: targetPaperId,
+              })}
               onRefreshPaper={refreshPaper}
               onOpenPdf={async (paperId) => {
                 try {
@@ -869,6 +890,7 @@ export function Workspace({
             currentProjectId={currentProjectId}
             initialTab={detailTarget.initialTab}
             focusEntityId={detailTarget.focusEntityId}
+            initialRelationTargetId={detailTarget.initialRelationTargetId}
             onClose={() => setDetailTarget(null)}
             onGraphChanged={refreshCurrentWorkspace}
             onNavigateRelation={async (paperId, external) => {

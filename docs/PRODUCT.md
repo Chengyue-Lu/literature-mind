@@ -18,5 +18,4 @@ Zotero 继续负责标准元数据、Collection、Tag、附件、Zotero 笔记�
 
 ## 当前范围
 
-Phase 0 只交付技术探针：Tauri/React 骨架、WebView2 确认、Zotero 只读连接与三条样本探查、Collection/children/PDF/Extra 结构展示、IF/分区映射试验、FTS5 trigram 验证、脱敏 fixture 生成能力和技术报告。正式气泡图谱不在本阶段。
-
+0.1.0 已完成构建指南 Phase 0–9 和 MVP 完成定义：项目/模块、Zotero 只读导入、持久化气泡图谱、结构化知识、多级笔记、人工关系、本地搜索、来源刷新/重绑、备份恢复、项目导出和 Windows 发布包。图谱图片导出为指南可选项，未纳入 0.1.0。

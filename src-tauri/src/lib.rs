@@ -45,6 +45,8 @@ pub fn run() {
             commands::export::export_project_json,
             commands::export::export_project_markdown,
             commands::knowledge::get_paper_info,
+            commands::knowledge::list_paper_projects,
+            commands::knowledge::update_paper_project,
             commands::knowledge::list_knowledge_entries,
             commands::knowledge::create_knowledge_entry,
             commands::knowledge::update_knowledge_entry,

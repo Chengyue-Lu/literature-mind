@@ -1,9 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 
-import type { KnowledgeEntry, KnowledgeEntryType, Note, PaperInfo } from "../../types/knowledge";
+import type {
+  KnowledgeEntry,
+  KnowledgeEntryType,
+  Note,
+  PaperInfo,
+  PaperProjectMembership,
+  UpdatePaperProjectInput,
+} from "../../types/knowledge";
 
 export const knowledgeApi = {
   getPaperInfo: (paperId: string) => invoke<PaperInfo>("get_paper_info", { paperId }),
+  listPaperProjects: (paperId: string) =>
+    invoke<PaperProjectMembership[]>("list_paper_projects", { paperId }),
+  updatePaperProject: (input: UpdatePaperProjectInput) =>
+    invoke<PaperProjectMembership[]>("update_paper_project", { input }),
   listEntries: (paperId: string) => invoke<KnowledgeEntry[]>("list_knowledge_entries", { paperId }),
   createEntry: (paperId: string, entryType: KnowledgeEntryType, title: string, contentMd: string) =>
     invoke<KnowledgeEntry>("create_knowledge_entry", { input: { paperId, entryType, title, contentMd } }),

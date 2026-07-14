@@ -304,8 +304,9 @@ main.workspace-shell {
 .workspace-welcome p { max-width: 560px; margin: 0 0 22px; color: var(--muted); line-height: 1.65; }
 .graph-stage, .graph-viewport { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .cytoscape-viewport { position: absolute; inset: 0; outline: none; }
-.graph-controls { position: absolute; z-index: 10; top: 13px; right: 13px; display: flex; align-items: center; gap: 5px; padding: 5px; border: 1px solid #353c40; background: #181c1edb; backdrop-filter: blur(8px); }
+.graph-controls { position: absolute; z-index: 10; top: 13px; right: 13px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; max-width: calc(100% - 26px); padding: 5px; border: 1px solid #353c40; background: #181c1edb; backdrop-filter: blur(8px); }
 .graph-controls button { min-width: 30px; padding: 5px 8px; color: #cbd0d4; background: #22272a; border-color: #3a4247; }
+.graph-controls button.is-active { border-color: #6f9179; color: #d1e0d5; background: #223027; }
 .graph-controls span { min-width: 42px; color: var(--muted); font-size: 10px; text-align: center; }
 .graph-filter { display: flex; align-items: center; gap: 4px; padding: 0 5px; color: #9aa3a9; font-size: 9px; white-space: nowrap; }
 .graph-filter input { accent-color: #8fb49a; }
@@ -491,6 +492,22 @@ button.danger:hover:not(:disabled) { background: #332120; }
 .rebind-candidates article span, .rebind-candidates article small { color: #818b91; font-size: 10px; }
 .rebind-candidates article button { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
 .collection-filter-chip { display: flex; align-items: center; max-width: 340px; overflow: hidden; padding: 0 10px; border: 1px solid #415047; color: #a8bcae; background: #1b251f; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.field-mapping-test { margin: 0 0 22px; padding: 10px 12px; border: 1px solid #343b3f; background: #15191b; }
+.field-mapping-test summary { color: #aeb8bd; cursor: pointer; font-size: 11px; }
+.field-mapping-test p { color: #838d93; font-size: 10px; }
+.field-mapping-test pre { max-height: 180px; overflow: auto; padding: 9px; color: #b9c1c5; background: #0f1213; font-size: 10px; white-space: pre-wrap; }
+.field-mapping-test dl { margin-top: 8px; }
+.paper-projects-panel { display: grid; gap: 12px; }
+.paper-projects-panel > article { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 15px; border: 1px solid #343b3f; background: #15191b; }
+.paper-projects-panel > article.is-current { border-color: #536c5b; background: #172019; }
+.paper-projects-panel article header { grid-column: 1 / -1; display: flex; justify-content: space-between; }
+.paper-projects-panel article header div { display: grid; gap: 4px; }
+.paper-projects-panel article header small { color: #829087; font-size: 9px; }
+.paper-projects-panel article > label { display: grid; gap: 5px; color: #889299; font-size: 10px; }
+.paper-projects-panel select { padding: 7px; border: 1px solid #3b4448; color: #c7cdd0; background: #111516; }
+.paper-projects-panel fieldset { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 14px; border: 1px solid #30373a; }
+.paper-projects-panel fieldset label { display: flex; gap: 6px; color: #aeb7bc; font-size: 10px; }
+.paper-projects-panel article > button { grid-column: 1 / -1; justify-self: start; }
 .attachment-row { display: block; width: 100%; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 
 .knowledge-panel { height: 100%; min-height: 430px; display: grid; grid-template-columns: minmax(310px, .9fr) minmax(360px, 1.1fr); gap: 16px; }

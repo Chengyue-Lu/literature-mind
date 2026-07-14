@@ -247,17 +247,7 @@ pub fn save_node_positions(
     prepare_write(connection, paths)?;
     let now = now_utc();
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    for position in positions {
-        repository::update_node_position(
-            &transaction,
-            &project_id,
-            &position.node_type,
-            &position.ref_id,
-            position.x,
-            position.y,
-            &now,
-        )?;
-    }
+    repository::update_node_positions(&transaction, &project_id, &positions, &now)?;
     transaction.commit()?;
     repository::get_project_graph(connection, &project_id)
 }

@@ -8,7 +8,7 @@ import type {
   NodePositionInput,
   ProjectGraph,
 } from "../../types/workspace";
-import { graphElements } from "./graphModel";
+import { graphElements, nearestPaperTarget } from "./graphModel";
 
 interface GraphCanvasProps {
   graph: ProjectGraph;
@@ -23,6 +23,7 @@ interface GraphCanvasProps {
   onToggleExternal: (expanded: boolean) => Promise<void>;
   onOpenDetails: (paperId: string) => void;
   onCreateRelation: (paperId: string) => void;
+  onCreateRelationBetween: (sourcePaperId: string, targetPaperId: string) => void;
   onOpenPdf: (paperId: string) => Promise<void>;
   onRefreshPaper: (paperId: string) => Promise<void>;
   onSetHidden: (node: GraphNode, hidden: boolean) => Promise<void>;
@@ -180,13 +181,18 @@ export function GraphCanvas(props: GraphCanvasProps) {
   const suppressViewSaveRef = useRef(false);
   const viewTimerRef = useRef<number | null>(null);
   const lastTapRef = useRef<{ id: string; at: number } | null>(null);
+  const relationDragSourceRef = useRef<string | null>(null);
+  const relationDragOriginalRef = useRef<{ id: string; x: number; y: number } | null>(null);
+  const connectionModeRef = useRef(false);
   const [pdfOnly, setPdfOnly] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [undoPositions, setUndoPositions] = useState<NodePositionInput[] | null>(null);
+  const [connectionMode, setConnectionMode] = useState(false);
 
   graphRef.current = props.graph;
   callbacksRef.current = props;
+  connectionModeRef.current = connectionMode;
 
   useEffect(() => {
     if (!containerRef.current) {
@@ -230,6 +236,12 @@ export function GraphCanvas(props: GraphCanvasProps) {
     });
     cy.on("dragfree", "node", (event) => {
       const id = event.target.id();
+      const relationOrigin = relationDragOriginalRef.current;
+      if (connectionModeRef.current && relationOrigin && relationOrigin.id === id) {
+        event.target.position({ x: relationOrigin.x, y: relationOrigin.y });
+        relationDragOriginalRef.current = null;
+        return;
+      }
       const node = graphRef.current.nodes.find((candidate) => candidate.refId === id);
       if (!node || node.pinned || node.nodeType === "external_paper") return;
       const position = event.target.position();
@@ -239,6 +251,35 @@ export function GraphCanvas(props: GraphCanvasProps) {
         x: position.x,
         y: position.y,
       });
+    });
+    cy.on("grab", "node", (event) => {
+      if (!connectionModeRef.current || event.target.data("nodeType") !== "paper") return;
+      relationDragSourceRef.current = event.target.id();
+      relationDragOriginalRef.current = {
+        id: event.target.id(),
+        x: event.target.position("x"),
+        y: event.target.position("y"),
+      };
+    });
+    cy.on("free", "node", (event) => {
+      const sourceId = relationDragSourceRef.current;
+      relationDragSourceRef.current = null;
+      if (!connectionModeRef.current || !sourceId) return;
+      const position = event.target.position();
+      const nearestId = nearestPaperTarget(
+        sourceId,
+        position,
+        cy.nodes('[nodeType = "paper"]').toArray().map((candidate) => ({
+          id: candidate.id(),
+          x: candidate.position("x"),
+          y: candidate.position("y"),
+        })),
+      );
+      if (nearestId) {
+        callbacksRef.current.onCreateRelationBetween(sourceId, nearestId);
+        setConnectionMode(false);
+      }
+      window.setTimeout(() => { relationDragOriginalRef.current = null; }, 0);
     });
     cy.on("cxttap", "node", (event) => {
       const id = event.target.id();
@@ -366,6 +407,14 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <button type="button" onClick={() => void setViewport({ viewportX: 0, viewportY: 0, zoom: 1 })}>居中</button>
         <button type="button" disabled={props.externalExpanded} title={props.externalExpanded ? "关闭外部关联后可整理" : undefined} onClick={() => void autoArrange()}>一次性整理</button>
         <button type="button" disabled={!undoPositions} onClick={() => void undoArrange()}>撤销整理</button>
+        <button
+          type="button"
+          className={connectionMode ? "is-active" : ""}
+          title="开启后，将一个文献节点拖到另一个文献节点附近"
+          onClick={() => setConnectionMode((current) => !current)}
+        >
+          {connectionMode ? "连线模式：拖动文献" : "拖线创建关系"}
+        </button>
         <label className="graph-filter">
           <input type="checkbox" checked={pdfOnly} onChange={(event) => setPdfOnly(event.target.checked)} />
           仅 PDF

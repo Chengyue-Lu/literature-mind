@@ -19,6 +19,8 @@ export interface PaperInfo {
   impactFactorValue: string;
   impactFactorYear: string;
   journalQuartile: string;
+  extraRaw: string;
+  journalMetricRaw: string;
   doi: string;
   url: string;
   abstractNote: string;
@@ -30,6 +32,24 @@ export interface PaperInfo {
   sourceState: string;
   attachments: PaperAttachment[];
   zoteroNotes: ZoteroNote[];
+}
+
+export interface PaperProjectMembership {
+  projectId: string;
+  projectName: string;
+  projectStatus: string;
+  importance: number;
+  projectRole: string;
+  moduleIds: string[];
+  moduleNames: string[];
+}
+
+export interface UpdatePaperProjectInput {
+  paperId: string;
+  projectId: string;
+  importance: number;
+  projectRole: string;
+  moduleIds: string[];
 }
 
 export type KnowledgeEntryType = "conclusion" | "reference_idea" | "method" | "data" | "limitation" | "question";

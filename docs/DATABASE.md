@@ -33,4 +33,4 @@ LiteratureMind/
 
 可执行文件旁的 `literaturemind.root.json` 只记录上述数据根路径。若定位目录或主数据库丢失，启动会明确报错，不会静默生成空白替代数据库。
 
-每天第一次初始化写入创建自动备份，自动备份最多保留 10 个；手动备份不自动删除。所有备份都通过 SQLite Backup API 创建，并执行 `PRAGMA integrity_check`。
+每天第一次初始化写入创建自动备份，自动备份最多保留 10 个；手动备份不自动删除。所有备份都通过 SQLite Backup API 创建，并执行 `PRAGMA integrity_check`。恢复只接受备份列表中的精确文件名，先校验 schema 与完整性，再创建 `pre-restore-*` 安全副本、恢复、复验并重开运行时数据库。

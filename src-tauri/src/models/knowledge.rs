@@ -15,6 +15,8 @@ pub struct PaperInfo {
     pub impact_factor_value: String,
     pub impact_factor_year: String,
     pub journal_quartile: String,
+    pub extra_raw: String,
+    pub journal_metric_raw: String,
     pub doi: String,
     pub url: String,
     pub abstract_note: String,
@@ -26,6 +28,28 @@ pub struct PaperInfo {
     pub source_state: String,
     pub attachments: Vec<PaperAttachment>,
     pub zotero_notes: Vec<ZoteroNote>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperProjectMembership {
+    pub project_id: String,
+    pub project_name: String,
+    pub project_status: String,
+    pub importance: i64,
+    pub project_role: String,
+    pub module_ids: Vec<String>,
+    pub module_names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatePaperProjectInput {
+    pub paper_id: String,
+    pub project_id: String,
+    pub importance: i64,
+    pub project_role: String,
+    pub module_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

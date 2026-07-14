@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import type { KnowledgeEntry, KnowledgeEntryType, Note, PaperInfo } from "../../types/knowledge";
+import type {
+  KnowledgeEntry,
+  KnowledgeEntryType,
+  Note,
+  PaperInfo,
+  PaperProjectMembership,
+} from "../../types/knowledge";
 import type { RebindCandidate } from "../../types/sync";
+import type { ResearchModule } from "../../types/workspace";
 import { libraryApi } from "../library/libraryApi";
 import { syncApi } from "../library/syncApi";
 import { RelationsPanel } from "../relations/RelationsPanel";
+import { workspaceApi } from "../projects/workspaceApi";
 import { toErrorMessage } from "../zotero/probeApi";
 import { knowledgeApi } from "./knowledgeApi";
 import { MarkdownPreview } from "./MarkdownPreview";
@@ -26,12 +34,13 @@ interface PaperDetailDialogProps {
   currentProjectId: string | null;
   initialTab?: DetailTab;
   focusEntityId?: string;
+  initialRelationTargetId?: string;
   onClose: () => void;
   onGraphChanged: () => Promise<void>;
   onNavigateRelation: (paperId: string, external: boolean) => Promise<void>;
 }
 
-export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "info", focusEntityId, onClose, onGraphChanged, onNavigateRelation }: PaperDetailDialogProps) {
+export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "info", focusEntityId, initialRelationTargetId, onClose, onGraphChanged, onNavigateRelation }: PaperDetailDialogProps) {
   const [info, setInfo] = useState<PaperInfo | null>(null);
   const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
@@ -39,6 +48,7 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "inf
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const flushRef = useRef<Flush>(async () => {});
+  const backgroundCheckedPaper = useRef<string | null>(null);
 
   const reloadEntries = useCallback(async () => setEntries(await knowledgeApi.listEntries(paperId)), [paperId]);
   const reloadNotes = useCallback(async () => setNotes(await knowledgeApi.listNotes(paperId)), [paperId]);
@@ -59,6 +69,22 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "inf
       .catch((reason: unknown) => setError(toErrorMessage(reason)))
       .finally(() => setLoading(false));
   }, [reloadAll]);
+
+  useEffect(() => {
+    if (backgroundCheckedPaper.current === paperId) return;
+    backgroundCheckedPaper.current = paperId;
+    const timer = window.setTimeout(() => {
+      void syncApi.refreshPaper(paperId)
+        .then(async () => {
+          await reloadAll();
+          await onGraphChanged();
+        })
+        .catch(() => {
+          // Zotero may be offline; local detail loading and editing stay available.
+        });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [onGraphChanged, paperId, reloadAll]);
 
   const closeSafely = async () => {
     try {
@@ -130,12 +156,20 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "inf
               paperId={paperId}
               projectId={currentProjectId}
               focusedRelationId={focusEntityId}
+              initialTargetId={initialRelationTargetId}
               onGraphChanged={onGraphChanged}
               onNavigate={onNavigateRelation}
               onError={setError}
             />
           ) : null}
-          {!loading && tab === "projects" ? <div className="detail-empty">项目属性当前可在图谱右侧检查器编辑。</div> : null}
+          {!loading && tab === "projects" ? (
+            <ProjectsPanel
+              paperId={paperId}
+              currentProjectId={currentProjectId}
+              onGraphChanged={onGraphChanged}
+              onError={setError}
+            />
+          ) : null}
         </div>
       </section>
     </div>
@@ -237,6 +271,19 @@ function InfoPanel({ paperId, info, reload, onGraphChanged, onError }: {
         <dt>来源状态</dt><dd>{info.sourceState}</dd>
         <dt>摘要</dt><dd>{info.abstractNote || "—"}</dd>
       </dl>
+      <details className="field-mapping-test">
+        <summary>字段映射测试（只读）</summary>
+        <p>原始 Extra</p>
+        <pre>{info.extraRaw || "（空）"}</pre>
+        <p>匹配结果</p>
+        <dl>
+          <dt>影响因子</dt><dd>{info.impactFactorValue || "未匹配"}</dd>
+          <dt>影响因子年份</dt><dd>{info.impactFactorYear || "未匹配"}</dd>
+          <dt>分区</dt><dd>{info.journalQuartile || "未匹配"}</dd>
+          <dt>解析原文</dt><dd>{info.journalMetricRaw || "无匹配行"}</dd>
+        </dl>
+        <p className="muted">以上匹配结果即最终导入值；解析失败不会阻止文献导入。</p>
+      </details>
       <h3>附件</h3>
       {info.attachments.map((attachment) => (
         <button
@@ -249,6 +296,89 @@ function InfoPanel({ paperId, info, reload, onGraphChanged, onError }: {
           {attachment.filename || attachment.title} {attachment.isPrimary ? "· PRIMARY" : ""}
         </button>
       ))}
+    </div>
+  );
+}
+
+function ProjectsPanel({ paperId, currentProjectId, onGraphChanged, onError }: {
+  paperId: string;
+  currentProjectId: string | null;
+  onGraphChanged: () => Promise<void>;
+  onError: (error: string) => void;
+}) {
+  const [memberships, setMemberships] = useState<PaperProjectMembership[]>([]);
+  const [modules, setModules] = useState<ResearchModule[]>([]);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    const [loadedMemberships, loadedModules] = await Promise.all([
+      knowledgeApi.listPaperProjects(paperId),
+      currentProjectId ? workspaceApi.listModules(currentProjectId) : Promise.resolve([]),
+    ]);
+    setMemberships(loadedMemberships);
+    setModules(loadedModules);
+  }, [currentProjectId, paperId]);
+  useEffect(() => { void load().catch((reason) => onError(toErrorMessage(reason))); }, [load, onError]);
+
+  const patchMembership = (projectId: string, patch: Partial<PaperProjectMembership>) => {
+    setMemberships((current) => current.map((membership) =>
+      membership.projectId === projectId ? { ...membership, ...patch } : membership));
+  };
+  const save = async (membership: PaperProjectMembership) => {
+    setBusy(true);
+    try {
+      setMemberships(await knowledgeApi.updatePaperProject({
+        paperId,
+        projectId: membership.projectId,
+        importance: membership.importance,
+        projectRole: membership.projectRole,
+        moduleIds: membership.moduleIds,
+      }));
+      await onGraphChanged();
+    } catch (reason) {
+      onError(toErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="paper-projects-panel">
+      {memberships.map((membership) => {
+        const editable = membership.projectId === currentProjectId && membership.projectStatus === "active";
+        return (
+          <article key={membership.projectId} className={editable ? "is-current" : ""}>
+            <header>
+              <div><strong>{membership.projectName}</strong><small>{membership.projectStatus === "active" ? "进行中" : "已归档"}{editable ? " · 当前项目" : ""}</small></div>
+            </header>
+            <label>重要度
+              <select disabled={!editable || busy} value={membership.importance} onChange={(event) => patchMembership(membership.projectId, { importance: Number(event.target.value) })}>
+                {[1, 2, 3, 4, 5].map((value) => <option value={value} key={value}>{value}</option>)}
+              </select>
+            </label>
+            <label>项目角色
+              <select disabled={!editable || busy} value={membership.projectRole} onChange={(event) => patchMembership(membership.projectId, { projectRole: event.target.value })}>
+                {["core", "supporting", "review", "method", "data", "validation", "comparison", "candidate"].map((role) => <option value={role} key={role}>{role}</option>)}
+              </select>
+            </label>
+            <fieldset disabled={!editable || busy}>
+              <legend>所属模块</legend>
+              {(editable ? modules : membership.moduleIds.map((id, index) => ({ id, name: membership.moduleNames[index] ?? id }))).map((module) => (
+                <label key={module.id}>
+                  <input type="checkbox" checked={membership.moduleIds.includes(module.id)} onChange={(event) => patchMembership(membership.projectId, {
+                    moduleIds: event.target.checked
+                      ? [...membership.moduleIds, module.id]
+                      : membership.moduleIds.filter((id) => id !== module.id),
+                  })} />
+                  <span>{module.name}</span>
+                </label>
+              ))}
+              {!membership.moduleIds.length && !editable ? <span className="muted">项目根级</span> : null}
+            </fieldset>
+            {editable ? <button type="button" disabled={busy} onClick={() => void save(membership)}>保存当前项目属性</button> : null}
+          </article>
+        );
+      })}
+      {!memberships.length ? <div className="detail-empty">该文献尚未加入任何项目。</div> : null}
     </div>
   );
 }
