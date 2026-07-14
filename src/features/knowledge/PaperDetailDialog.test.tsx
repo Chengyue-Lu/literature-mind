@@ -102,3 +102,32 @@ test("autosaves local notes after 600 ms and keeps Zotero notes read-only", asyn
   expect(screen.getByText("Zotero · READONLY1")).toBeInTheDocument();
   expect(screen.getAllByRole("textbox")).toHaveLength(2);
 });
+
+test("opens the exact knowledge entry requested by a search result", async () => {
+  vi.mocked(knowledgeApi.listEntries).mockResolvedValue([{
+    id: "knowledge-1",
+    paperId: "paper-1",
+    entryType: "conclusion",
+    title: "定位结论",
+    contentMd: "搜索命中的具体正文",
+    sortOrder: 0,
+    isPromoted: false,
+    createdAt: "2026-07-15T00:00:00Z",
+    updatedAt: "2026-07-15T00:00:00Z",
+  }]);
+
+  render(
+    <PaperDetailDialog
+      paperId="paper-1"
+      currentProjectId="project-1"
+      initialTab="knowledge"
+      focusEntityId="knowledge-1"
+      onClose={vi.fn()}
+      onGraphChanged={vi.fn()}
+      onNavigateRelation={vi.fn()}
+    />,
+  );
+
+  expect(await screen.findByDisplayValue("搜索命中的具体正文")).toBeInTheDocument();
+  expect(screen.getByDisplayValue("定位结论")).toBeInTheDocument();
+});

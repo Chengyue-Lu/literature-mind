@@ -1,0 +1,46 @@
+export type SearchScope = "current_project" | "all_projects" | "current_paper";
+export type SearchEntityType = "paper" | "knowledge_entry" | "note" | "zotero_note" | "relation";
+
+export interface SearchRequest {
+  query: string;
+  scope: SearchScope;
+  currentProjectId: string | null;
+  currentPaperId: string | null;
+  entityTypes: SearchEntityType[];
+  projectId: string | null;
+  moduleId: string | null;
+  readingLevel: number | null;
+  importance: number | null;
+  projectRole: string | null;
+  yearFrom: number | null;
+  yearTo: number | null;
+  publicationTitle: string | null;
+  relationType: string | null;
+  offset: number;
+  limit: number;
+}
+
+export interface SearchResult {
+  entityType: SearchEntityType;
+  entityId: string;
+  paperId: string | null;
+  paperTitle: string;
+  title: string;
+  snippet: string;
+  matchedField: string;
+  projectIds: string[];
+  inCurrentProject: boolean;
+  score: number;
+}
+
+export interface SearchResponse {
+  results: SearchResult[];
+  nextOffset: number;
+  hasMore: boolean;
+  elapsedMs: number;
+}
+
+export interface RebuildIndexResult {
+  documentCount: number;
+  elapsedMs: number;
+}

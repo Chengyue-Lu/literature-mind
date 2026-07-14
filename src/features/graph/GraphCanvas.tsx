@@ -335,7 +335,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
     cy.$(":selected").unselect();
     node.select();
     cy.animate({ center: { eles: node }, duration: 150 });
-  }, [props.selectedRefId]);
+  }, [props.selectedRefId, props.graph]);
 
   const autoArrange = async () => {
     setUndoPositions(

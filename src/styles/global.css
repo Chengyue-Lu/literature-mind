@@ -149,6 +149,48 @@ footer { display: flex; justify-content: space-between; gap: 18px; margin-top: 3
   .relation-editor { min-height: 520px; }
 }
 
+/* Phase 7 local knowledge search */
+.local-search-modal { place-items: center; }
+.local-search-dialog { width: min(1120px, 100%); height: min(820px, calc(100vh - 40px)); min-height: 600px; display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; border: 1px solid #41494e; background: #15191b; box-shadow: 0 24px 80px #000a; }
+.local-search-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 20px 22px 12px; }
+.local-search-header h2 { margin: 6px 0 0; font-size: 22px; font-weight: 570; }
+.local-search-query { display: grid; grid-template-columns: minmax(0, 1fr) 150px auto; gap: 8px; padding: 8px 22px 14px; border-bottom: 1px solid #30363a; }
+.local-search-query input, .local-search-query select, .search-filters input, .search-filters select { width: 100%; padding: 9px 10px; border: 1px solid #3b4247; outline: none; color: #d2d7da; background: #101315; font: inherit; }
+.local-search-query input:focus, .local-search-query select:focus, .search-filters input:focus, .search-filters select:focus { border-color: #789a82; box-shadow: 0 0 0 2px #42604b55; }
+.search-filters { display: grid; grid-template-columns: repeat(5, minmax(105px, 1fr)); gap: 8px; padding: 12px 22px; border-bottom: 1px solid #30363a; background: #171b1d; }
+.search-filters > label { display: grid; gap: 5px; color: #899298; font-size: 9px; }
+.search-filters fieldset { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 13px; margin: 0; padding: 8px 10px; border: 1px solid #343b3f; }
+.search-filters legend { padding: 0 5px; color: #899298; font-size: 9px; }
+.search-filters fieldset label { display: flex; align-items: center; gap: 5px; color: #b9c0c4; font-size: 9px; }
+.search-filters fieldset input { width: auto; accent-color: #87aa91; }
+.local-search-dialog > .notice { margin: 10px 22px 0; }
+.search-results { min-height: 0; overflow: auto; padding: 12px 22px 18px; }
+.search-result-group { margin-bottom: 14px; border: 1px solid #30363a; background: #111416; }
+.search-result-group h3 { position: sticky; z-index: 2; top: -12px; display: flex; justify-content: space-between; margin: 0; padding: 8px 11px; border-bottom: 1px solid #30363a; color: #91a498; background: #1b2022f2; font-size: 9px; letter-spacing: .1em; }
+.search-result-group h3 span { color: #778189; }
+.search-result-group article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 8px; border-bottom: 1px solid #293034; }
+.search-result-group article:last-child { border-bottom: 0; }
+.search-result-main { min-width: 0; display: grid; gap: 4px; padding: 7px; border: 0; color: #cbd0d4; background: transparent; text-align: left; }
+.search-result-main:hover:not(:disabled) { background: #202527; }
+.search-result-main strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.search-result-main span { color: #8b969d; font-size: 9px; }
+.search-result-main p { margin: 0; color: #aab2b7; font-size: 10px; line-height: 1.5; }
+.search-result-group article > div { display: flex; align-items: center; gap: 4px; }
+.search-result-group article > div button { padding: 5px 7px; font-size: 9px; white-space: nowrap; }
+.search-progress { padding: 12px; color: #91a498; font-size: 10px; text-align: center; }
+.load-more { width: 100%; }
+.local-search-footer { margin: 0; padding: 8px 22px; border-top: 1px solid #30363a; display: flex; align-items: center; justify-content: flex-start; gap: 14px; color: #7d878e; background: #171a1c; font-size: 9px; letter-spacing: .04em; }
+.local-search-footer span:nth-child(2) { flex: 1; color: #91aa9a; text-align: right; }
+.local-search-footer button { padding: 5px 8px; font-size: 9px; }
+
+@media (max-width: 820px) {
+  .local-search-modal { padding: 10px; }
+  .local-search-dialog { height: calc(100vh - 20px); min-height: 0; }
+  .local-search-query { grid-template-columns: 1fr; }
+  .search-filters { grid-template-columns: repeat(2, 1fr); }
+  .search-result-group article { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 560px) {
   .hero { flex-direction: column; }
   .phase-badge { align-items: flex-start; }

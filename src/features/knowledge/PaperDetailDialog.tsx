@@ -23,12 +23,13 @@ interface PaperDetailDialogProps {
   paperId: string;
   currentProjectId: string | null;
   initialTab?: DetailTab;
+  focusEntityId?: string;
   onClose: () => void;
   onGraphChanged: () => Promise<void>;
   onNavigateRelation: (paperId: string, external: boolean) => Promise<void>;
 }
 
-export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "info", onClose, onGraphChanged, onNavigateRelation }: PaperDetailDialogProps) {
+export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "info", focusEntityId, onClose, onGraphChanged, onNavigateRelation }: PaperDetailDialogProps) {
   const [info, setInfo] = useState<PaperInfo | null>(null);
   const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
@@ -92,6 +93,7 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "inf
             <KnowledgePanel
               paperId={paperId}
               entries={entries}
+              focusedEntryId={focusEntityId}
               reload={reloadEntries}
               onGraphChanged={onGraphChanged}
               onError={setError}
@@ -101,6 +103,7 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "inf
             <NotesPanel
               paperId={paperId}
               notes={notes}
+              focusedEntityId={focusEntityId}
               zoteroNotes={info.zoteroNotes}
               reload={reloadNotes}
               registerFlush={(flush) => { flushRef.current = flush; }}
@@ -111,6 +114,7 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "inf
             <RelationsPanel
               paperId={paperId}
               projectId={currentProjectId}
+              focusedRelationId={focusEntityId}
               onGraphChanged={onGraphChanged}
               onNavigate={onNavigateRelation}
               onError={setError}
@@ -159,9 +163,10 @@ function InfoPanel({ info, onError }: { info: PaperInfo; onError: (error: string
   );
 }
 
-function KnowledgePanel({ paperId, entries, reload, onGraphChanged, onError }: {
+function KnowledgePanel({ paperId, entries, focusedEntryId, reload, onGraphChanged, onError }: {
   paperId: string;
   entries: KnowledgeEntry[];
+  focusedEntryId?: string;
   reload: () => Promise<void>;
   onGraphChanged: () => Promise<void>;
   onError: (error: string) => void;
@@ -174,6 +179,10 @@ function KnowledgePanel({ paperId, entries, reload, onGraphChanged, onError }: {
 
   const startNew = (type: KnowledgeEntryType) => { setEditing(null); setEntryType(type); setTitle(""); setContent(""); };
   const edit = (entry: KnowledgeEntry) => { setEditing(entry); setEntryType(entry.entryType); setTitle(entry.title); setContent(entry.contentMd); };
+  useEffect(() => {
+    const entry = entries.find((candidate) => candidate.id === focusedEntryId);
+    if (entry) edit(entry);
+  }, [entries, focusedEntryId]);
   const save = async () => {
     try {
       if (editing) await knowledgeApi.updateEntry(editing.id, entryType, title, content);
@@ -223,15 +232,18 @@ function KnowledgePanel({ paperId, entries, reload, onGraphChanged, onError }: {
   );
 }
 
-function NotesPanel({ paperId, notes, zoteroNotes, reload, registerFlush, onError }: {
+function NotesPanel({ paperId, notes, focusedEntityId, zoteroNotes, reload, registerFlush, onError }: {
   paperId: string;
   notes: Note[];
+  focusedEntityId?: string;
   zoteroNotes: PaperInfo["zoteroNotes"];
   reload: () => Promise<void>;
   registerFlush: (flush: Flush) => void;
   onError: (error: string) => void;
 }) {
-  const [selectedId, setSelectedId] = useState<string | null>(notes[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    notes.some((note) => note.id === focusedEntityId) ? focusedEntityId ?? null : notes[0]?.id ?? null,
+  );
   const selected = useMemo(() => notes.find((note) => note.id === selectedId) ?? null, [notes, selectedId]);
   const [title, setTitle] = useState(selected?.title ?? "");
   const [content, setContent] = useState(selected?.contentMd ?? "");
@@ -271,7 +283,7 @@ function NotesPanel({ paperId, notes, zoteroNotes, reload, registerFlush, onErro
         <div><button type="button" onClick={() => void create(null)}>+ 根笔记</button><button type="button" disabled={!selected} onClick={() => selected && void create(selected.id)}>+ 子笔记</button></div>
         {renderTree(null)}
         <h4>Zotero 只读笔记</h4>
-        {zoteroNotes.map((note) => <details key={note.id}><summary>Zotero · {note.zoteroNoteKey}</summary><p>{note.plainText}</p></details>)}
+        {zoteroNotes.map((note) => <details open={note.id === focusedEntityId ? true : undefined} key={note.id}><summary>Zotero · {note.zoteroNoteKey}</summary><p>{note.plainText}</p></details>)}
       </aside>
       <section className="note-editor">
         {selected ? (

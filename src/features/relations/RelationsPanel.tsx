@@ -29,12 +29,13 @@ const TYPE_OPTIONS: Record<RelationClass, Array<[string, string]>> = {
 interface RelationsPanelProps {
   paperId: string;
   projectId: string | null;
+  focusedRelationId?: string;
   onGraphChanged: () => Promise<void>;
   onNavigate: (paperId: string, external: boolean) => Promise<void>;
   onError: (error: string) => void;
 }
 
-export function RelationsPanel({ paperId, projectId, onGraphChanged, onNavigate, onError }: RelationsPanelProps) {
+export function RelationsPanel({ paperId, projectId, focusedRelationId, onGraphChanged, onNavigate, onError }: RelationsPanelProps) {
   const [relations, setRelations] = useState<PaperRelation[]>([]);
   const [papers, setPapers] = useState<RelationPaper[]>([]);
   const [query, setQuery] = useState("");
@@ -105,6 +106,11 @@ export function RelationsPanel({ paperId, projectId, onGraphChanged, onNavigate,
     setEvidence(relation.evidenceLocation);
     setCustomLabel(relation.customLabel);
   };
+
+  useEffect(() => {
+    const relation = relations.find((candidate) => candidate.id === focusedRelationId);
+    if (relation) startEdit(relation);
+  }, [focusedRelationId, relations]);
 
   const save = async () => {
     if (!targetId) return;

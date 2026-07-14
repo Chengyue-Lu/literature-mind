@@ -2,7 +2,7 @@
 
 LiteratureMind 是面向 Windows 的本地优先科研文献知识图谱软件。Zotero 仅作为只读元数据和附件来源，所有 LiteratureMind 科研数据保存在用户指定的本地目录。
 
-Phase 0–6 已完成：真实 Zotero Local API 字段探查、便携数据根目录、前向 SQLite migrations、项目/多级模块 CRUD、Zotero 只读搜索与完整导入、基于 Cytoscape.js 的持久化文献气泡图谱、关键条目与多级 Markdown 笔记，以及带项目/全局作用域的人工关系系统。
+Phase 0–7 已完成：真实 Zotero Local API 字段探查、便携数据根目录、前向 SQLite migrations、项目/多级模块 CRUD、Zotero 只读搜索与完整导入、持久化文献气泡图谱、关键条目与多级 Markdown 笔记、人工关系系统，以及带中文 trigram 索引的本地知识搜索。
 
 ## 本地开发
 
@@ -31,3 +31,4 @@ pnpm tauri dev
 - `docs/PHASE4.md`：Phase 4 完成报告
 - `docs/PHASE5.md`：Phase 5 完成报告
 - `docs/PHASE6.md`：Phase 6 完成报告
+- `docs/PHASE7.md`：Phase 7 完成报告

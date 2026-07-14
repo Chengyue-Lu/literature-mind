@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::error::AppError;
 
-const LATEST_SCHEMA_VERSION: u32 = 2;
+const LATEST_SCHEMA_VERSION: u32 = 3;
 const MIGRATIONS: &[(u32, &str, &str)] = &[
     (
         1,
@@ -20,6 +20,11 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
         2,
         "relation_details",
         include_str!("../../migrations/0002_relation_details.sql"),
+    ),
+    (
+        3,
+        "search_index_sync",
+        include_str!("../../migrations/0003_search_index_sync.sql"),
     ),
 ];
 
@@ -204,7 +209,7 @@ mod tests {
     fn initializes_full_schema_pragmas_and_daily_backup() {
         let (selected, paths) = test_paths("schema");
         let runtime = initialize_database(&paths).expect("database should initialize");
-        assert_eq!(runtime.schema_version, 2);
+        assert_eq!(runtime.schema_version, 3);
         assert!(!runtime.instance_uuid.is_empty());
         let journal: String = runtime
             .connection
@@ -320,8 +325,9 @@ mod tests {
         legacy
             .execute_batch(include_str!("../../migrations/0001_initial.sql"))
             .expect("v1 schema should create");
-        legacy.execute_batch(
-            "INSERT INTO app_meta(key, value) VALUES ('schema_version', '1');
+        legacy
+            .execute_batch(
+                "INSERT INTO app_meta(key, value) VALUES ('schema_version', '1');
              INSERT INTO migration_history(version, name, applied_at)
              VALUES (1, 'initial_schema', '2026-07-15T00:00:00Z');
              INSERT INTO papers(id, zotero_item_key, item_type, title, imported_at, refreshed_at)
@@ -331,11 +337,12 @@ mod tests {
                id, relation_class, relation_type, source_paper_id, target_paper_id,
                description_md, created_at, updated_at
              ) VALUES ('relation-1', 'citation', 'cites', 'paper-1', 'paper-2', '', 'now', 'now');",
-        ).expect("v1 data should insert");
+            )
+            .expect("v1 data should insert");
         drop(legacy);
 
         let runtime = initialize_database(&paths).expect("v2 migration should succeed");
-        assert_eq!(runtime.schema_version, 2);
+        assert_eq!(runtime.schema_version, 3);
         let details: (String, String) = runtime.connection.query_row(
             "SELECT evidence_location, custom_label FROM paper_relations WHERE id = 'relation-1'",
             [],
@@ -345,7 +352,56 @@ mod tests {
         assert!(fs::read_dir(&paths.backups_auto)
             .expect("backup directory should list")
             .filter_map(Result::ok)
-            .any(|entry| entry.file_name().to_string_lossy().starts_with("migration-pre-v1-")));
+            .any(|entry| entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("migration-pre-v1-")));
+        drop(runtime);
+        fs::remove_dir_all(selected).expect("migration test should clean");
+    }
+
+    #[test]
+    fn migrates_v2_with_search_backfill_and_verified_backup() {
+        let (selected, paths) = test_paths("migration-v3");
+        let legacy = Connection::open(&paths.database).expect("v2 database should open");
+        legacy
+            .execute_batch(include_str!("../../migrations/0001_initial.sql"))
+            .expect("v1 schema should create");
+        legacy
+            .execute_batch(include_str!("../../migrations/0002_relation_details.sql"))
+            .expect("v2 schema should create");
+        legacy
+            .execute_batch(
+                "INSERT INTO app_meta(key, value) VALUES ('schema_version', '2');
+             INSERT INTO migration_history(version, name, applied_at)
+             VALUES (1, 'initial_schema', 'now'), (2, 'relation_details', 'now');
+             INSERT INTO papers(id, zotero_item_key, item_type, title, imported_at, refreshed_at)
+             VALUES ('paper-search', 'SEARCHV2', 'journalArticle', '迁移搜索文献', 'now', 'now');
+             INSERT INTO notes(id, paper_id, title, content_md, created_at, updated_at)
+             VALUES ('note-search', 'paper-search', '旧笔记', '迁移前中文内容', 'now', 'now');",
+            )
+            .expect("v2 data should insert");
+        drop(legacy);
+
+        let runtime = initialize_database(&paths).expect("v3 migration should succeed");
+        assert_eq!(runtime.schema_version, 3);
+        let indexed: bool = runtime
+            .connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM search_documents
+             WHERE entity_type = 'note' AND entity_id = 'note-search' AND body = '迁移前中文内容')",
+                [],
+                |row| row.get(0),
+            )
+            .expect("backfilled search document should read");
+        assert!(indexed);
+        assert!(fs::read_dir(&paths.backups_auto)
+            .expect("backup directory should list")
+            .filter_map(Result::ok)
+            .any(|entry| entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("migration-pre-v2-")));
         drop(runtime);
         fs::remove_dir_all(selected).expect("migration test should clean");
     }

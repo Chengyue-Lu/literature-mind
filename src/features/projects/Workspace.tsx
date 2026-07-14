@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 
 import type { AppStatus } from "../../types/app";
 import type { ImportedPaper } from "../../types/library";
+import type { SearchResult } from "../../types/localSearch";
 import type { DetailTab } from "../knowledge/PaperDetailDialog";
 import type {
   GraphNode,
@@ -14,6 +15,7 @@ import { ZoteroSearchDialog } from "../library/ZoteroSearchDialog";
 import { libraryApi } from "../library/libraryApi";
 import { ModuleTree } from "../modules/ModuleTree";
 import { relationApi } from "../relations/relationApi";
+import { LocalSearchDialog } from "../search/LocalSearchDialog";
 import { workspaceApi } from "./workspaceApi";
 import {
   WorkspaceEditor,
@@ -43,6 +45,7 @@ interface Selection {
 interface PaperDetailTarget {
   paperId: string;
   initialTab: DetailTab;
+  focusEntityId?: string;
 }
 
 export function Workspace({
@@ -62,6 +65,7 @@ export function Workspace({
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [localSearchOpen, setLocalSearchOpen] = useState(false);
   const [detailTarget, setDetailTarget] = useState<PaperDetailTarget | null>(null);
   const [externalExpanded, setExternalExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -144,6 +148,17 @@ export function Workspace({
   useEffect(() => {
     void refreshCurrentWorkspace().catch((reason: unknown) => setError(String(reason)));
   }, [refreshCurrentWorkspace]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setLocalSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const submitEditor = async (value: EditorValue) => {
     if (!editor) {
@@ -290,7 +305,7 @@ export function Workspace({
         >
           添加 Zotero 文献
         </button>
-        <button className="secondary" type="button" disabled title="Phase 7">
+        <button className="secondary" type="button" onClick={() => setLocalSearchOpen(true)}>
           本地搜索
         </button>
         <div className="topbar-spacer" />
@@ -663,6 +678,7 @@ export function Workspace({
         <span>{projects.length} 个项目</span>
         <span>{modules.length} 个模块</span>
         <span>{currentProject?.paperCount ?? 0} 篇文献</span>
+        <span>{localSearchOpen ? "本地搜索已打开" : "搜索空闲"}</span>
         <span className="statusbar-spacer" />
         <span>数据库 {appStatus.databaseStatus}</span>
         <span>{zoteroConnected ? "Zotero 已连接" : "Zotero 离线"}</span>
@@ -698,6 +714,7 @@ export function Workspace({
             paperId={detailTarget.paperId}
             currentProjectId={currentProjectId}
             initialTab={detailTarget.initialTab}
+            focusEntityId={detailTarget.focusEntityId}
             onClose={() => setDetailTarget(null)}
             onGraphChanged={refreshCurrentWorkspace}
             onNavigateRelation={async (paperId, external) => {
@@ -712,6 +729,40 @@ export function Workspace({
             }}
           />
         </Suspense>
+      ) : null}
+
+      {localSearchOpen ? (
+        <LocalSearchDialog
+          currentProjectId={currentProjectId}
+          currentPaperId={selectedPaper?.refId ?? selectedExternal?.refId ?? null}
+          projects={projects}
+          modules={modules}
+          onClose={() => setLocalSearchOpen(false)}
+          onProjectChanged={async () => {
+            await refreshProjects(currentProjectId ?? undefined);
+            await refreshCurrentWorkspace();
+          }}
+          onOpenResult={async (result: SearchResult, targetProjectId: string | null) => {
+            setLocalSearchOpen(false);
+            if (targetProjectId && targetProjectId !== currentProjectId) {
+              setCurrentProjectId(targetProjectId);
+              setExternalExpanded(false);
+            }
+            if (!result.paperId) return;
+            if (result.entityType === "paper" && (result.inCurrentProject || targetProjectId)) {
+              setSelection({ type: "paper", id: result.paperId });
+              return;
+            }
+            const tab: DetailTab = result.entityType === "knowledge_entry"
+              ? "knowledge"
+              : result.entityType === "relation"
+                ? "relations"
+                : result.entityType === "note" || result.entityType === "zotero_note"
+                  ? "notes"
+                  : "info";
+            setDetailTarget({ paperId: result.paperId, initialTab: tab, focusEntityId: result.entityId });
+          }}
+        />
       ) : null}
     </main>
   );

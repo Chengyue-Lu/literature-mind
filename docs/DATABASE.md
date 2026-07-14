@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-Phase 1 已冻结并实现 migration 0001；Phase 6 新增前向 migration 0002，为人工关系补充证据位置和自定义短标签。当前 schema version 为 2。正式数据库由 Rust/rusqlite 独占连接，只在用户选择的科研目录创建。启动连接执行：
+Phase 1 已冻结并实现 migration 0001；Phase 6 新增 migration 0002，为人工关系补充证据位置和自定义短标签；Phase 7 新增 migration 0003，为全部可搜索实体建立同步 trigger 和已有数据回填。当前 schema version 为 3。正式数据库由 Rust/rusqlite 独占连接，只在用户选择的科研目录创建。启动连接执行：
 
 ```sql
 PRAGMA foreign_keys = ON;
@@ -13,7 +13,7 @@ PRAGMA busy_timeout = 5000;
 
 所有 migration 和元数据修改使用 IMMEDIATE 事务；schema 只允许前向迁移；迁移前用 SQLite Backup API 创建并校验备份。当前主模型已包含 `app_meta`、`migration_history`、项目、模块、文献、作者、附件、Zotero 笔记、项目关联、关键条目、多级笔记、人工关系（含 `evidence_location`、`custom_label`）、图谱位置/视口和搜索文档表。
 
-FTS5 使用 external-content 结构与同步 trigger，长度不少于 3 字符使用 trigram MATCH，1–2 字符在受限范围内回退 LIKE，不索引 PDF 正文。
+FTS5 使用 external-content 结构：源实体 trigger 维护 `search_documents`，文档 trigger 再维护 `search_fts`。长度不少于 3 字符使用 trigram MATCH，1–2 字符在受限范围内回退 LIKE，不索引附件或 PDF 正文。
 
 ## 数据目录
 

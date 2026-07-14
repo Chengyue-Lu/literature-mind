@@ -66,6 +66,8 @@ pub fn run() {
             commands::relation::delete_paper_relation,
             commands::relation::get_expanded_project_graph,
             commands::relation::add_related_paper_to_project,
+            commands::search::search_local_knowledge,
+            commands::search::rebuild_search_index,
             commands::workspace::list_projects,
             commands::workspace::create_project,
             commands::workspace::update_project,
