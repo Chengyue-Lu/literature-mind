@@ -12,7 +12,7 @@
 
 React 只负责显示、输入和临时交互状态。所有 Zotero HTTP、SQLite、路径校验、备份、导出和科研数据持久化均由 Rust 负责。前端不能拼 SQL、不能直接请求 Zotero、不能把科研数据写入 Web Storage。
 
-`ZoteroClient` 将 API 基址编译为常量 `http://127.0.0.1:23119/api`，禁用重定向，只暴露 GET 操作并设置短超时。用户不能注入主机或任意 URL。
+`ZoteroClient` 将 API 基址编译为常量 `http://127.0.0.1:23119/api`，显式绕过系统代理、禁用重定向，只暴露 GET 操作并设置短超时。用户不能注入主机或任意 URL。
 
 ## Phase 0 调用链
 

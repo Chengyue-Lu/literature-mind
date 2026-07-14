@@ -9,11 +9,13 @@
 - pnpm build：Vite 生产构建通过；33 个模块，JS 200.02 kB / gzip 63.36 kB。
 - cargo fmt --all：通过。
 - cargo clippy --offline --all-targets --all-features -- -D warnings：通过。
-- cargo test --offline --all-features：7 个 Rust 测试通过。
+- cargo test --offline --all-features：14 个 Rust 测试通过。
 - pnpm tauri build --debug：生成 Windows debug EXE。
-- 启动冒烟：隐藏启动后进程持续运行 3 秒，随后由测试命令关闭。
+- 启动冒烟：连接真实 Zotero 时窗口持续运行、响应正常，窗口标题和句柄有效，随后由测试命令关闭。
 
 Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra 冒号/等号映射、PDF 与 note 结构、fixture 脱敏、捆绑 SQLite FTS5 trigram 中文查询。
+
+本地 mock HTTP 集成覆盖：只发送 GET、Zotero-API-Version 头、顶层文献→Collection→children 完整探针链、403 权限错误、404/500 API 错误、无效 JSON、Zotero 未启动，以及不跟随 HTTP 重定向。测试同时发现并修复了系统代理接管回环请求的问题；正式 Client 现在显式 no_proxy 直连 127.0.0.1。
 
 ## 环境处理
 
@@ -21,9 +23,17 @@ Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra
 
 前端单元测试当前使用 Node 24 内置 test runner，原因是本机离线缓存没有 Vitest/React Testing Library。进入正式 UI 阶段前应在用户允许的依赖准备流程中补齐指南指定的 Vitest + RTL。
 
+## 真实 Zotero 复验
+
+- 使用显式 no_proxy 的 Rust Client 成功直连 Zotero Local API。
+- 读取 3 篇真实顶层文献、25 个 Collection、3 个 PDF attachment 和 3 个 note child。
+- 3 篇样本均从 Extra 的“影响因子”标签匹配到 IF。
+- 三篇样本中没有出现可匹配的分区标签，因此分区保持空值，不做猜测。
+- PDF 路径信息来自 links.enclosure；样本同时包含 imported_url 和 imported_file。
+- Zotero note HTML 位于 child 的 data.note。
+- data 中观察到 citationKey 字段；仍保留 Extra 原文用于后续兼容。
+- 真实 fixture 已脱敏，并由第 14 个 Rust 测试按策略复验。
+
 ## 尚未通过
 
-- 真实 Zotero 连接与三篇样本：本地 API 未响应。
-- 真实 PDF、Zotero HTML note、Collection 路径和插件 IF/分区字段位置。
-- 脱敏真实 fixture：捕获器已实现，但没有在无真实响应时伪造输出。
 - 正式 release 构建、安装包与性能预算：属于后续阶段。

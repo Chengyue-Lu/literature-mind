@@ -1,0 +1,324 @@
+{
+  "collectionCount": 25,
+  "connection": {
+    "connected": true,
+    "endpoint": "http://127.0.0.1:23119/api",
+    "message": "技术探针完成；未向 Zotero 发送任何写请求。",
+    "sampleCount": 3
+  },
+  "papers": [
+    {
+      "children": [
+        {
+          "contentType": "application/pdf",
+          "filename": "redacted.pdf",
+          "itemKey": "CH000001",
+          "itemType": "attachment",
+          "linkMode": "imported_url",
+          "localPathState": "已解析 links.enclosure（目录已隐藏）",
+          "notePreview": "[Zotero 笔记内容已脱敏]",
+          "rawFieldNames": [
+            "accessDate",
+            "charset",
+            "contentType",
+            "dateAdded",
+            "dateModified",
+            "filename",
+            "itemType",
+            "key",
+            "lastRead",
+            "linkMode",
+            "parentItem",
+            "relations",
+            "tags",
+            "title",
+            "url",
+            "version"
+          ],
+          "title": "脱敏子条目"
+        },
+        {
+          "contentType": "text/html",
+          "filename": "",
+          "itemKey": "CH000002",
+          "itemType": "attachment",
+          "linkMode": "imported_url",
+          "localPathState": "已解析 links.enclosure（目录已隐藏）",
+          "notePreview": "[Zotero 笔记内容已脱敏]",
+          "rawFieldNames": [
+            "accessDate",
+            "charset",
+            "contentType",
+            "dateAdded",
+            "dateModified",
+            "filename",
+            "itemType",
+            "key",
+            "linkMode",
+            "parentItem",
+            "relations",
+            "tags",
+            "title",
+            "url",
+            "version"
+          ],
+          "title": "脱敏子条目"
+        },
+        {
+          "contentType": "",
+          "filename": "",
+          "itemKey": "CH000003",
+          "itemType": "note",
+          "linkMode": "",
+          "localPathState": "Local API 未返回本地路径",
+          "notePreview": "[Zotero 笔记内容已脱敏]",
+          "rawFieldNames": [
+            "dateAdded",
+            "dateModified",
+            "itemType",
+            "key",
+            "note",
+            "parentItem",
+            "relations",
+            "tags",
+            "version"
+          ],
+          "title": "脱敏子条目"
+        }
+      ],
+      "collectionPaths": [
+        "Collection A / Subcollection 1"
+      ],
+      "creators": "作者 1",
+      "extraRaw": "影响因子: 10.1",
+      "impactFactor": {
+        "label": "影响因子",
+        "value": "10.1"
+      },
+      "itemKey": "PAPER001",
+      "itemType": "journalArticle",
+      "noteCount": 1,
+      "pdfCount": 1,
+      "publicationTitle": "脱敏期刊",
+      "quartile": null,
+      "rawFieldNames": [
+        "DOI",
+        "ISSN",
+        "abstractNote",
+        "accessDate",
+        "citationKey",
+        "collections",
+        "creators",
+        "date",
+        "dateAdded",
+        "dateModified",
+        "extra",
+        "itemType",
+        "journalAbbreviation",
+        "key",
+        "language",
+        "libraryCatalog",
+        "pages",
+        "publicationTitle",
+        "relations",
+        "tags",
+        "title",
+        "url",
+        "version",
+        "volume"
+      ],
+      "title": "脱敏文献 1",
+      "version": 5643,
+      "year": 2019
+    },
+    {
+      "children": [
+        {
+          "contentType": "",
+          "filename": "",
+          "itemKey": "CH000001",
+          "itemType": "note",
+          "linkMode": "",
+          "localPathState": "Local API 未返回本地路径",
+          "notePreview": "[Zotero 笔记内容已脱敏]",
+          "rawFieldNames": [
+            "dateAdded",
+            "dateModified",
+            "itemType",
+            "key",
+            "note",
+            "parentItem",
+            "relations",
+            "tags",
+            "version"
+          ],
+          "title": "脱敏子条目"
+        },
+        {
+          "contentType": "application/pdf",
+          "filename": "redacted.pdf",
+          "itemKey": "CH000002",
+          "itemType": "attachment",
+          "linkMode": "imported_file",
+          "localPathState": "已解析 links.enclosure（目录已隐藏）",
+          "notePreview": "[Zotero 笔记内容已脱敏]",
+          "rawFieldNames": [
+            "charset",
+            "contentType",
+            "dateAdded",
+            "dateModified",
+            "filename",
+            "itemType",
+            "key",
+            "linkMode",
+            "parentItem",
+            "relations",
+            "tags",
+            "title",
+            "version"
+          ],
+          "title": "脱敏子条目"
+        }
+      ],
+      "collectionPaths": [
+        "Collection A / Subcollection 2"
+      ],
+      "creators": "作者 2",
+      "extraRaw": "影响因子: 9.1",
+      "impactFactor": {
+        "label": "影响因子",
+        "value": "9.1"
+      },
+      "itemKey": "PAPER002",
+      "itemType": "journalArticle",
+      "noteCount": 1,
+      "pdfCount": 1,
+      "publicationTitle": "脱敏期刊",
+      "quartile": null,
+      "rawFieldNames": [
+        "DOI",
+        "ISSN",
+        "abstractNote",
+        "accessDate",
+        "citationKey",
+        "collections",
+        "creators",
+        "date",
+        "dateAdded",
+        "dateModified",
+        "extra",
+        "itemType",
+        "journalAbbreviation",
+        "key",
+        "language",
+        "libraryCatalog",
+        "pages",
+        "publicationTitle",
+        "relations",
+        "tags",
+        "title",
+        "url",
+        "version",
+        "volume"
+      ],
+      "title": "脱敏文献 2",
+      "version": 5641,
+      "year": 2017
+    },
+    {
+      "children": [
+        {
+          "contentType": "",
+          "filename": "",
+          "itemKey": "CH000001",
+          "itemType": "note",
+          "linkMode": "",
+          "localPathState": "Local API 未返回本地路径",
+          "notePreview": "[Zotero 笔记内容已脱敏]",
+          "rawFieldNames": [
+            "dateAdded",
+            "dateModified",
+            "itemType",
+            "key",
+            "note",
+            "parentItem",
+            "relations",
+            "tags",
+            "version"
+          ],
+          "title": "脱敏子条目"
+        },
+        {
+          "contentType": "application/pdf",
+          "filename": "redacted.pdf",
+          "itemKey": "CH000002",
+          "itemType": "attachment",
+          "linkMode": "imported_file",
+          "localPathState": "已解析 links.enclosure（目录已隐藏）",
+          "notePreview": "[Zotero 笔记内容已脱敏]",
+          "rawFieldNames": [
+            "charset",
+            "contentType",
+            "dateAdded",
+            "dateModified",
+            "filename",
+            "itemType",
+            "key",
+            "linkMode",
+            "parentItem",
+            "relations",
+            "tags",
+            "title",
+            "version"
+          ],
+          "title": "脱敏子条目"
+        }
+      ],
+      "collectionPaths": [
+        "Collection A / Subcollection 3"
+      ],
+      "creators": "作者 3",
+      "extraRaw": "影响因子: 2.4",
+      "impactFactor": {
+        "label": "影响因子",
+        "value": "2.4"
+      },
+      "itemKey": "PAPER003",
+      "itemType": "journalArticle",
+      "noteCount": 1,
+      "pdfCount": 1,
+      "publicationTitle": "脱敏期刊",
+      "quartile": null,
+      "rawFieldNames": [
+        "DOI",
+        "ISSN",
+        "accessDate",
+        "citationKey",
+        "collections",
+        "creators",
+        "date",
+        "dateAdded",
+        "dateModified",
+        "extra",
+        "issue",
+        "itemType",
+        "journalAbbreviation",
+        "key",
+        "language",
+        "libraryCatalog",
+        "pages",
+        "publicationTitle",
+        "relations",
+        "tags",
+        "title",
+        "url",
+        "version",
+        "volume"
+      ],
+      "title": "脱敏文献 3",
+      "version": 5628,
+      "year": 2007
+    }
+  ],
+  "warnings": []
+}

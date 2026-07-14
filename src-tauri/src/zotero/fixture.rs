@@ -68,13 +68,95 @@ pub fn sanitized_fixture(report: &ProbeReport) -> Result<Value, String> {
     Ok(value)
 }
 
+pub fn validate_sanitized_fixture(value: &Value) -> Result<(), String> {
+    let papers = value
+        .get("papers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "脱敏 fixture 缺少 papers 数组".to_string())?;
+    if papers.len() > 3 {
+        return Err("脱敏 fixture 不得包含超过三篇样本".to_string());
+    }
+    for (paper_index, paper) in papers.iter().enumerate() {
+        let object = paper
+            .as_object()
+            .ok_or_else(|| "脱敏 fixture 包含无效 paper".to_string())?;
+        require_string(object, "itemKey", &format!("PAPER{:03}", paper_index + 1))?;
+        require_string(object, "title", &format!("脱敏文献 {}", paper_index + 1))?;
+        require_string(object, "creators", &format!("作者 {}", paper_index + 1))?;
+        require_string(object, "publicationTitle", "脱敏期刊")?;
+
+        let collections = object
+            .get("collectionPaths")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "脱敏 fixture 缺少 collectionPaths".to_string())?;
+        if collections.iter().any(|path| {
+            !path
+                .as_str()
+                .is_some_and(|path| path.starts_with("Collection A / Subcollection "))
+        }) {
+            return Err("脱敏 fixture 包含未替换的 Collection 路径".to_string());
+        }
+
+        let expected_extra = ["impactFactor", "quartile"]
+            .iter()
+            .filter_map(|field| object.get(*field).and_then(Value::as_object))
+            .filter_map(|metric| {
+                Some(format!(
+                    "{}: {}",
+                    metric.get("label")?.as_str()?,
+                    metric.get("value")?.as_str()?
+                ))
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        require_string(object, "extraRaw", &expected_extra)?;
+
+        let children = object
+            .get("children")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "脱敏 fixture 缺少 children".to_string())?;
+        for (child_index, child) in children.iter().enumerate() {
+            let child_object = child
+                .as_object()
+                .ok_or_else(|| "脱敏 fixture 包含无效 child".to_string())?;
+            require_string(
+                child_object,
+                "itemKey",
+                &format!("CH{:06}", child_index + 1),
+            )?;
+            require_string(child_object, "title", "脱敏子条目")?;
+            require_string(child_object, "notePreview", "[Zotero 笔记内容已脱敏]")?;
+            let filename = child_object
+                .get("filename")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "脱敏 fixture 缺少 filename".to_string())?;
+            if !matches!(filename, "" | "redacted.pdf") {
+                return Err("脱敏 fixture 包含未替换的附件名".to_string());
+            }
+        }
+    }
+    Ok(())
+}
+
 fn set_string(object: &mut Map<String, Value>, field: &str, value: String) {
     object.insert(field.to_string(), Value::String(value));
 }
 
+fn require_string(object: &Map<String, Value>, field: &str, expected: &str) -> Result<(), String> {
+    match object.get(field).and_then(Value::as_str) {
+        Some(actual) if actual == expected => Ok(()),
+        _ => Err(format!("脱敏 fixture 的 {field} 未通过策略校验")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::sanitized_fixture;
+    use std::fs;
+    use std::path::Path;
+
+    use serde_json::Value;
+
+    use super::{sanitized_fixture, validate_sanitized_fixture};
     use crate::zotero::parser::{ProbeChild, ProbePaper};
     use crate::zotero::{ConnectionReport, MetricMatch, ProbeReport, ZOTERO_API_BASE};
 
@@ -122,6 +204,7 @@ mod tests {
         };
 
         let fixture = sanitized_fixture(&report).expect("fixture should sanitize");
+        validate_sanitized_fixture(&fixture).expect("fixture policy should pass");
         let rendered = serde_json::to_string(&fixture).expect("fixture should serialize");
         for secret in [
             "Private title",
@@ -134,5 +217,22 @@ mod tests {
         }
         assert!(rendered.contains("7.5"));
         assert!(rendered.contains("rawFieldNames"));
+    }
+
+    #[test]
+    fn committed_real_fixture_passes_privacy_policy_when_present() {
+        let project_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("project root should exist");
+        let fixture_path = project_root
+            .join("fixtures")
+            .join("zotero")
+            .join("phase0-real-sanitized.json");
+        if !fixture_path.exists() {
+            return;
+        }
+        let json = fs::read_to_string(fixture_path).expect("fixture should read");
+        let fixture: Value = serde_json::from_str(&json).expect("fixture should parse");
+        validate_sanitized_fixture(&fixture).expect("real fixture privacy policy should pass");
     }
 }

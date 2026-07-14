@@ -1,6 +1,6 @@
 # 阶段任务清单
 
-## Phase 0：技术探针（当前）
+## Phase 0：技术探针（已完成）
 
 - [x] 阅读并冻结产品边界
 - [x] 创建产品、架构、数据库文档
@@ -9,10 +9,11 @@
 - [x] 实现固定回环地址的 Zotero 只读连接
 - [x] 实现最多 3 篇顶层文献及 children/Collection/Extra 的读取与显示
 - [x] 实现附件、Zotero 笔记、IF 与分区字段解析
-- [ ] 生成脱敏真实 fixture
+- [x] 使用本地 mock HTTP 覆盖正常探针、403/404/500、无效 JSON、断开连接和禁重定向
+- [x] 生成脱敏真实 fixture并通过写盘前隐私策略校验
 - [x] 验证 SQLite FTS5 trigram 中文子串
 - [x] 完成 Rust、TypeScript 检查与测试
-- [ ] 使用真实 Zotero 库手工复验
+- [x] 使用真实 Zotero 库复验三篇文献、PDF、note、Collection 与 IF 字段
 
 ## Phase 1–9（尚未开始）
 

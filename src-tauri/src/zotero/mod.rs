@@ -2,7 +2,7 @@ mod client;
 mod fixture;
 mod parser;
 
-pub use fixture::sanitized_fixture;
+pub use fixture::{sanitized_fixture, validate_sanitized_fixture};
 pub use parser::MetricMatch;
 
 use serde::Serialize;
@@ -44,6 +44,10 @@ pub async fn check_connection() -> Result<ConnectionReport, AppError> {
 
 pub async fn run_probe() -> Result<ProbeReport, AppError> {
     let client = ZoteroClient::new()?;
+    run_probe_with_client(&client).await
+}
+
+async fn run_probe_with_client(client: &ZoteroClient) -> Result<ProbeReport, AppError> {
     let items = client.top_items(3).await?;
     let collections: Vec<RawCollection> = client.collections().await?;
     let collection_index = build_collection_index(&collections);

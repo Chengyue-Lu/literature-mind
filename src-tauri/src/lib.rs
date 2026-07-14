@@ -4,7 +4,9 @@ mod search;
 mod zotero;
 
 pub use search::{run_fts5_probe_impl, FtsProbeResult};
-pub use zotero::{run_probe, sanitized_fixture, MetricMatch, ProbeReport};
+pub use zotero::{
+    run_probe, sanitized_fixture, validate_sanitized_fixture, MetricMatch, ProbeReport,
+};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

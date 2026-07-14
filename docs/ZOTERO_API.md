@@ -5,7 +5,7 @@
 ## 安全与接入设计
 
 - 唯一基址编译为 http://127.0.0.1:23119/api。
-- Client 禁用 HTTP 重定向，并设置 2 秒连接超时和 6 秒总超时。
+- Client 显式 `no_proxy()` 直连回环地址、禁用 HTTP 重定向，并设置 2 秒连接超时和 6 秒总超时。
 - 技术探针只实现 GET：连接样本、顶层条目、单条 children 和 Collection。
 - 不接受用户自定义地址，不读取或修改 zotero.sqlite，不发送 Zotero 写请求。
 - children 请求前校验 8 位大写字母/数字 item key，防止路径注入。
@@ -27,21 +27,29 @@
 - Windows WebView2：已发现 150.0.4078.65。
 - Tauri Windows debug 应用：已构建并通过 3 秒进程存活冒烟测试。
 - 捆绑 SQLite：FTS5 tokenize='trigram' 已用中文子串“流层飞”实际查询成功。
-- Zotero Local API：2026-07-15 探查时 127.0.0.1:23119 未响应。可能原因是 Zotero 未启动，或“Allow other applications on this computer to communicate with Zotero”尚未启用。
-- 因 API 未响应，本轮没有获得三篇真实文献，也没有声称验证用户插件的实际 IF 存储字段。
-- 仓库没有用伪造 JSON 冒充真实 fixture。连接恢复后运行 capture_zotero_fixture，即可生成经过单元测试保护的脱敏 fixture。
+- Zotero Local API：显式绕过系统代理后成功直连 127.0.0.1:23119。此前 PowerShell 探查被系统代理接管并产生了错误的“未响应”结论。
+- 实际读取 3 篇顶层文献、25 个 Collection、3 个 PDF attachment 和 3 个 Zotero note child。
+- 三篇样本都从 Extra 的“影响因子”标签解析到 IF；没有样本包含可匹配的分区标签，因此分区保持空值。
+- PDF 路径信息由 links.enclosure 返回；观察到 imported_url 与 imported_file 两种 linkMode。
+- Zotero note HTML 位于 child 的 data.note。
+- 顶层 data 中观察到 citationKey；IF 仍位于 Extra，不猜测 Zotero SQLite 或插件内部表。
+- 已生成 fixtures/zotero/phase0-real-sanitized.json，并通过写盘前隐私策略和提交后 fixture 测试。
 
-## 待真实库复验清单
+## 真实库复验结论
 
-1. 三篇样本至少包含中文/英文标题。
-2. 至少一篇有 PDF，确认路径来自 data.path 还是 links.enclosure.href。
-3. 至少一篇有 Zotero note，确认 HTML 所在字段。
-4. 核对实际 Extra 标签、IF 值、年份和分区表达。
-5. 核对 Collection 数量超过 100 时是否需要分页。
-6. 生成并人工审阅 fixtures/zotero/phase0-real-sanitized.json。
-
-完成以上实测后，才能冻结 Phase 1 的 Zotero 字段映射。
+Phase 1 可以冻结以下映射：Zotero item key 使用响应顶层 key；作者、题名、日期和期刊来自 data；PDF/网页附件来自 children attachment；note 来自 children note 的 data.note；IF 从 Extra 的可配置标签解析；分区缺失时保留空值。Collection 当前共 25 个，未触发分页，正式适配层仍应实现分页而不是假定永远少于 100。
 
 ## 当前构建产物
 
 开发构建位于 src-tauri/target/debug/literature-mind.exe。该目录属于可再生成的 Git 忽略产物，不是正式发布包。
+
+## Mock 集成验证
+
+仅测试构建允许把 Client 指向动态回环端口，正式构建没有自定义基址入口。mock server 已验证：
+
+- 请求方法始终为 GET，携带 Zotero-API-Version: 3；
+- 顶层文献、Collection、children 的完整解析链；
+- PDF、只读 note、IF、分区和 Collection 路径；
+- 403、404、500、无效 JSON 和端口未监听；
+- 302 不跟随，避免被重定向到任意地址；
+- 回环请求不经过系统代理。
