@@ -1,14 +1,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use serde::Serialize;
-use tauri::{AppHandle, Manager};
-
 use crate::config::ensure_config;
 use crate::data_root::{read_locator, write_locator, DataPaths};
 use crate::db::{initialize_database, DatabaseRuntime};
 use crate::error::AppError;
 use crate::logging::append_log;
+use serde::Serialize;
 
 pub struct AppRuntime {
     pub paths: DataPaths,
@@ -119,10 +117,15 @@ impl AppState {
     }
 }
 
-pub fn executable_directory(app: &AppHandle) -> Result<PathBuf, AppError> {
-    app.path()
-        .executable_dir()
-        .map_err(|error| AppError::InvalidDataRoot(format!("无法定位可执行文件目录：{error}")))
+pub fn executable_directory() -> Result<PathBuf, AppError> {
+    let executable = std::env::current_exe()
+        .map_err(|error| AppError::InvalidDataRoot(format!("无法定位当前可执行文件：{error}")))?;
+    executable.parent().map(Path::to_path_buf).ok_or_else(|| {
+        AppError::InvalidDataRoot(format!(
+            "当前可执行文件没有父目录：{}",
+            executable.display()
+        ))
+    })
 }
 
 pub fn initialize_selected_root(
@@ -161,8 +164,8 @@ pub fn load_from_locator(executable_directory: &Path) -> Result<Option<AppRuntim
     Ok(Some(runtime))
 }
 
-pub fn initialize_on_startup(app: &AppHandle, state: &AppState) {
-    let result = executable_directory(app).and_then(|directory| load_from_locator(&directory));
+pub fn initialize_on_startup(state: &AppState) {
+    let result = executable_directory().and_then(|directory| load_from_locator(&directory));
     match result {
         Ok(Some(runtime)) => {
             if let Err(error) = state.replace_runtime(runtime) {
@@ -184,10 +187,22 @@ mod tests {
     use crate::data_root::{locator_path, write_locator, DataPaths};
     use crate::error::AppError;
 
-    use super::{initialize_selected_root, load_from_locator};
+    use super::{executable_directory, initialize_selected_root, load_from_locator};
 
     fn test_directory(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("literature-mind-state-{name}-{}", Uuid::new_v4()))
+    }
+
+    #[test]
+    fn executable_directory_is_the_running_binary_parent() {
+        let executable = std::env::current_exe().expect("test executable should have a path");
+        let expected = executable
+            .parent()
+            .expect("test executable should have a parent");
+        assert_eq!(
+            executable_directory().expect("executable directory should resolve"),
+            expected
+        );
     }
 
     #[test]

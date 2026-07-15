@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use tauri::{AppHandle, State};
+use tauri::State;
 
 use crate::db::backup::{self, BackupInfo};
 use crate::db::{initialize_database, LATEST_SCHEMA_VERSION};
@@ -9,10 +9,9 @@ use crate::state::{executable_directory, initialize_selected_root, AppState, App
 #[tauri::command]
 pub fn initialize_data_root(
     selected_root: String,
-    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AppStatus, String> {
-    let result = executable_directory(&app)
+    let result = executable_directory()
         .and_then(|directory| initialize_selected_root(&PathBuf::from(selected_root), &directory))
         .and_then(|runtime| state.replace_runtime(runtime))
         .and_then(|()| state.status());

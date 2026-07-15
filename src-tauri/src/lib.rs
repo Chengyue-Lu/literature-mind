@@ -33,7 +33,7 @@ pub fn run() {
         .setup(|app| {
             use tauri::Manager;
             let state = app.state::<state::AppState>();
-            state::initialize_on_startup(app.handle(), &state);
+            state::initialize_on_startup(&state);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

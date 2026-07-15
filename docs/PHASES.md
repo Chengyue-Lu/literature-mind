@@ -120,7 +120,7 @@
 - [x] 1000 节点 / 2000 边前后端规模测试
 - [x] 低缩放紧凑标签和批量 prepared position update
 - [x] 5000 文献 / 20000 知识文档搜索预算复验
-- [x] Windows 0.1.0 release EXE 与 current-user NSIS 安装包
+- [x] Windows 0.1.1 release EXE 与 current-user NSIS 安装包
 - [x] 全新便携目录启动、内存和单实例冒烟
 - [x] 安装、数据目录、升级、恢复和发布校验说明
 
