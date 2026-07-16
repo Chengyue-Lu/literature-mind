@@ -160,7 +160,8 @@ pub fn search(
                      WHEN lower(sd.title) LIKE {prefix_query} THEN -500.0
                      ELSE {score} + CASE sd.entity_type
                        WHEN 'paper' THEN 0 WHEN 'knowledge_entry' THEN 10
-                       WHEN 'note' THEN 20 WHEN 'zotero_note' THEN 25 ELSE 30 END END AS rank_score
+                       WHEN 'note' THEN 20 WHEN 'standalone_note' THEN 20
+                       WHEN 'zotero_note' THEN 25 ELSE 30 END END AS rank_score
          FROM {from}
          LEFT JOIN papers p ON p.id = sd.paper_id
          WHERE {where_clause}
@@ -237,6 +238,8 @@ pub fn rebuild(connection: &Connection) -> Result<i64, AppError> {
          SELECT 'note', id, paper_id, title, content_md, note_type, updated_at FROM notes;
          INSERT INTO search_documents(entity_type, entity_id, paper_id, title, body, keywords, updated_at)
          SELECT 'zotero_note', id, paper_id, 'Zotero Note', plain_text, zotero_note_key, refreshed_at FROM zotero_notes;
+         INSERT INTO search_documents(entity_type, entity_id, paper_id, title, body, keywords, updated_at)
+         SELECT 'standalone_note', id, NULL, title, content_md, '独立笔记 standalone note', updated_at FROM standalone_notes;
          INSERT INTO search_documents(entity_type, entity_id, paper_id, project_id, title, body, keywords, updated_at)
          SELECT 'relation', r.id, r.source_paper_id, r.scope_project_id,
                 source.title || ' ' || r.relation_type || ' ' || target.title,

@@ -4,6 +4,8 @@ use tauri::State;
 
 use crate::db::backup::{self, BackupInfo};
 use crate::db::{initialize_database, LATEST_SCHEMA_VERSION};
+use crate::models::app::{AppPreferences, UpdateAppPreferencesInput};
+use crate::services::preferences_service;
 use crate::state::{executable_directory, initialize_selected_root, AppState, AppStatus};
 
 #[tauri::command]
@@ -24,6 +26,29 @@ pub fn initialize_data_root(
 #[tauri::command]
 pub fn get_app_status(state: State<'_, AppState>) -> Result<AppStatus, String> {
     state.status().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn get_app_preferences(state: State<'_, AppState>) -> Result<AppPreferences, String> {
+    state
+        .with_runtime(|runtime| preferences_service::get_preferences(&runtime.database.connection))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn update_app_preferences(
+    input: UpdateAppPreferencesInput,
+    state: State<'_, AppState>,
+) -> Result<AppPreferences, String> {
+    state
+        .with_runtime_mut(|runtime| {
+            let paths = runtime.paths.clone();
+            preferences_service::update_preferences(&mut runtime.database.connection, &paths, input)
+        })
+        .map_err(|error| {
+            state.log_error(&error.to_string());
+            error.to_string()
+        })
 }
 
 #[tauri::command]

@@ -2,7 +2,7 @@ use tauri::State;
 
 use crate::models::knowledge::{
     KnowledgeEntry, KnowledgeEntryInput, Note, NoteInput, PaperInfo, PaperProjectMembership,
-    UpdatePaperProjectInput,
+    StandaloneNote, StandaloneNoteInput, UpdatePaperProjectInput,
 };
 use crate::services::knowledge_service;
 use crate::state::{AppRuntime, AppState};
@@ -168,6 +168,53 @@ pub fn delete_note(id: String, state: State<'_, AppState>) -> Result<(), String>
     write(&state, |runtime| {
         let paths = runtime.paths.clone();
         knowledge_service::delete_note(&mut runtime.database.connection, &paths, id)
+    })
+}
+
+#[tauri::command]
+pub fn list_standalone_notes(state: State<'_, AppState>) -> Result<Vec<StandaloneNote>, String> {
+    state
+        .with_runtime(|runtime| {
+            knowledge_service::list_standalone_notes(&runtime.database.connection)
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn create_standalone_note(
+    input: StandaloneNoteInput,
+    state: State<'_, AppState>,
+) -> Result<StandaloneNote, String> {
+    write(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        knowledge_service::create_standalone_note(&mut runtime.database.connection, &paths, input)
+    })
+}
+
+#[tauri::command]
+pub fn update_standalone_note(
+    id: String,
+    title: String,
+    content_md: String,
+    state: State<'_, AppState>,
+) -> Result<StandaloneNote, String> {
+    write(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        knowledge_service::update_standalone_note(
+            &mut runtime.database.connection,
+            &paths,
+            id,
+            title,
+            content_md,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn delete_standalone_note(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    write(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        knowledge_service::delete_standalone_note(&mut runtime.database.connection, &paths, id)
     })
 }
 

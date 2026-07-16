@@ -6,6 +6,7 @@ import type {
   Note,
   PaperInfo,
   PaperProjectMembership,
+  StandaloneNote,
   UpdatePaperProjectInput,
 } from "../../types/knowledge";
 
@@ -31,4 +32,10 @@ export const knowledgeApi = {
   updateNote: (id: string, parentNoteId: string | null, title: string, contentMd: string) =>
     invoke<Note>("update_note", { id, parentNoteId, title, contentMd }),
   deleteNote: (id: string) => invoke<void>("delete_note", { id }),
+  listStandaloneNotes: () => invoke<StandaloneNote[]>("list_standalone_notes"),
+  createStandaloneNote: (title: string, contentMd: string) =>
+    invoke<StandaloneNote>("create_standalone_note", { input: { title, contentMd } }),
+  updateStandaloneNote: (id: string, title: string, contentMd: string) =>
+    invoke<StandaloneNote>("update_standalone_note", { id, title, contentMd }),
+  deleteStandaloneNote: (id: string) => invoke<void>("delete_standalone_note", { id }),
 };

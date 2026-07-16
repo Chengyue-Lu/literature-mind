@@ -34,6 +34,8 @@ pub struct GraphNode {
     pub node_type: String,
     pub ref_id: String,
     pub label: String,
+    pub title: String,
+    pub translated_title: String,
     pub parent_ref_id: Option<String>,
     pub x: f64,
     pub y: f64,

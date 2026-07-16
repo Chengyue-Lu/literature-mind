@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import type { AppStatus, BackupInfo } from "../../types/app";
 import type { ImportedPaper } from "../../types/library";
+import type { PaperInfo } from "../../types/knowledge";
 import type { SearchResult } from "../../types/localSearch";
 import type { ZoteroCollectionItem } from "../../types/sync";
 import type { DetailTab } from "../knowledge/PaperDetailDialog";
@@ -12,6 +13,15 @@ import type {
   ResearchModule,
 } from "../../types/workspace";
 import { GraphCanvas } from "../graph/GraphCanvas";
+import {
+  graphForHierarchy,
+  projectUniverseGraph,
+  UNASSIGNED_MODULE_ID,
+  type PaperFocusFact,
+  type TitleLanguage,
+  type WorkspaceLevel,
+} from "../graph/graphModel";
+import { knowledgeApi } from "../knowledge/knowledgeApi";
 import { ZoteroSearchDialog } from "../library/ZoteroSearchDialog";
 import { libraryApi } from "../library/libraryApi";
 import { syncApi } from "../library/syncApi";
@@ -21,7 +31,9 @@ import { LocalSearchDialog } from "../search/LocalSearchDialog";
 import {
   exportProjectJson,
   exportProjectMarkdown,
+  getAppPreferences,
   listBackups,
+  updateAppPreferences,
 } from "../settings/appApi";
 import { workspaceApi } from "./workspaceApi";
 import {
@@ -43,6 +55,9 @@ interface WorkspaceProps {
 
 const PaperDetailDialog = lazy(() =>
   import("../knowledge/PaperDetailDialog").then((module) => ({ default: module.PaperDetailDialog })),
+);
+const StandaloneNotesDialog = lazy(() =>
+  import("../knowledge/StandaloneNotesDialog").then((module) => ({ default: module.StandaloneNotesDialog })),
 );
 
 interface Selection {
@@ -71,6 +86,11 @@ export function Workspace({
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
   const [modules, setModules] = useState<ResearchModule[]>([]);
   const [graph, setGraph] = useState<ProjectGraph | null>(null);
+  const [viewLevel, setViewLevel] = useState<WorkspaceLevel>("universe");
+  const [activeModuleId, setActiveModuleId] = useState<string | null>(null);
+  const [activePaperId, setActivePaperId] = useState<string | null>(null);
+  const [paperFocusInfo, setPaperFocusInfo] = useState<PaperInfo | null>(null);
+  const [titleLanguage, setTitleLanguage] = useState<TitleLanguage>("english");
   const [selection, setSelection] = useState<Selection | null>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -80,7 +100,10 @@ export function Workspace({
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [operationMessage, setOperationMessage] = useState("");
   const [localSearchOpen, setLocalSearchOpen] = useState(false);
+  const [localSearchMode, setLocalSearchMode] = useState<"search" | "add">("search");
   const [detailTarget, setDetailTarget] = useState<PaperDetailTarget | null>(null);
+  const [standaloneNotesOpen, setStandaloneNotesOpen] = useState(false);
+  const [focusedStandaloneNoteId, setFocusedStandaloneNoteId] = useState<string | undefined>();
   const [externalExpanded, setExternalExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -89,6 +112,18 @@ export function Workspace({
   const currentProject = useMemo(
     () => projects.find((project) => project.id === currentProjectId) ?? null,
     [projects, currentProjectId],
+  );
+  const selectedProject = useMemo(
+    () => selection?.type === "project"
+      ? projects.find((project) => project.id === selection.id) ?? null
+      : null,
+    [projects, selection],
+  );
+  const activeModule = useMemo(
+    () => activeModuleId === UNASSIGNED_MODULE_ID
+      ? null
+      : modules.find((module) => module.id === activeModuleId) ?? null,
+    [activeModuleId, modules],
   );
   const selectedModule = useMemo(
     () =>
@@ -116,6 +151,26 @@ export function Workspace({
       ? graph?.nodes.find((node) => node.nodeType === "external_paper" && node.refId === selection.id) ?? null
       : null,
     [graph, selection],
+  );
+  const paperFocusFacts = useMemo<PaperFocusFact[]>(() => {
+    if (!paperFocusInfo) return [];
+    return [
+      paperFocusInfo.creatorsDisplay ? { key: "authors", label: `作者\n${paperFocusInfo.creatorsDisplay}` } : null,
+      paperFocusInfo.year ? { key: "year", label: `年份\n${paperFocusInfo.year}` } : null,
+      paperFocusInfo.publicationTitle ? { key: "venue", label: `期刊\n${paperFocusInfo.publicationTitle}` } : null,
+      paperFocusInfo.doi ? { key: "doi", label: `DOI\n${paperFocusInfo.doi}` } : null,
+      paperFocusInfo.impactFactorValue ? { key: "if", label: `IF\n${paperFocusInfo.impactFactorValue}${paperFocusInfo.impactFactorYear ? ` (${paperFocusInfo.impactFactorYear})` : ""}` } : null,
+      paperFocusInfo.journalQuartile ? { key: "quartile", label: `分区\n${paperFocusInfo.journalQuartile}` } : null,
+    ].filter((fact): fact is PaperFocusFact => Boolean(fact));
+  }, [paperFocusInfo]);
+  const displayGraph = useMemo(() => {
+    if (viewLevel === "universe") return projectUniverseGraph(projects);
+    if (!graph) return null;
+    return graphForHierarchy(graph, viewLevel, activeModuleId, activePaperId, paperFocusFacts);
+  }, [activeModuleId, activePaperId, graph, paperFocusFacts, projects, viewLevel]);
+  const visiblePaperCount = useMemo(
+    () => displayGraph?.nodes.filter((node) => node.nodeType === "paper").length ?? 0,
+    [displayGraph],
   );
 
   const refreshProjects = useCallback(async (preferredId?: string) => {
@@ -150,15 +205,21 @@ export function Workspace({
         current?.type === "module" &&
         !loadedModules.some((module) => module.id === current.id)
       ) {
-        return { type: "project", id: currentProjectId };
+        return null;
       }
-      return current ?? { type: "project", id: currentProjectId };
+      return current;
     });
   }, [currentProjectId, externalExpanded]);
 
   useEffect(() => {
     void refreshProjects().catch((reason: unknown) => setError(String(reason)));
   }, [refreshProjects]);
+
+  useEffect(() => {
+    void getAppPreferences()
+      .then((preferences) => setTitleLanguage(preferences.titleLanguage))
+      .catch((reason) => setError(String(reason)));
+  }, []);
 
   useEffect(() => {
     void refreshCurrentWorkspace().catch((reason: unknown) => setError(String(reason)));
@@ -191,6 +252,18 @@ export function Workspace({
     }, 1500);
     return () => window.clearTimeout(timer);
   }, [currentProjectId, refreshCurrentWorkspace, zoteroConnected]);
+
+  useEffect(() => {
+    if (viewLevel !== "paper" || !activePaperId) {
+      setPaperFocusInfo(null);
+      return;
+    }
+    let cancelled = false;
+    void knowledgeApi.getPaperInfo(activePaperId)
+      .then((info) => { if (!cancelled) setPaperFocusInfo(info); })
+      .catch((reason) => { if (!cancelled) setError(String(reason)); });
+    return () => { cancelled = true; };
+  }, [activePaperId, viewLevel]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -306,10 +379,43 @@ export function Workspace({
 
   const selectGraphNode = (node: GraphNode) => {
     setSettingsOpen(false);
+    if (node.nodeType === "project") setCurrentProjectId(node.refId);
     setSelection({
       type: node.nodeType,
       id: node.refId,
     });
+  };
+
+  const clearGraphSelection = () => {
+    setSelection(null);
+    setSettingsOpen(false);
+  };
+
+  const activateGraphNode = (node: GraphNode) => {
+    setSettingsOpen(false);
+    if (node.nodeType === "project") {
+      setCurrentProjectId(node.refId);
+      setViewLevel("project");
+      setActiveModuleId(null);
+      setActivePaperId(null);
+      setExternalExpanded(false);
+      setSelection(null);
+      return;
+    }
+    if (node.nodeType === "module") {
+      setActiveModuleId(node.refId);
+      setActivePaperId(null);
+      setViewLevel("module");
+      setSelection(null);
+      return;
+    }
+    if (node.nodeType === "paper") {
+      setActivePaperId(node.refId);
+      setViewLevel("paper");
+      setSelection({ type: "paper", id: node.refId });
+      return;
+    }
+    selectGraphNode(node);
   };
 
   const refreshPaper = async (paperId: string) => {
@@ -384,12 +490,28 @@ export function Workspace({
           <span className="brand-mark">LM</span>
           <strong>LiteratureMind</strong>
         </div>
+        <button
+          className={viewLevel === "universe" ? "secondary is-active" : "secondary"}
+          type="button"
+          onClick={() => {
+            setViewLevel("universe");
+            setActiveModuleId(null);
+            setActivePaperId(null);
+            setSelection(null);
+            setSettingsOpen(false);
+          }}
+        >
+          项目总层
+        </button>
         <select
           className="project-switcher"
           value={currentProjectId ?? ""}
           onChange={(event) => {
             setCurrentProjectId(event.target.value || null);
             setSelection(null);
+            setViewLevel(event.target.value ? "project" : "universe");
+            setActiveModuleId(null);
+            setActivePaperId(null);
             setExternalExpanded(false);
             setSettingsOpen(false);
           }}
@@ -416,8 +538,11 @@ export function Workspace({
         >
           添加 Zotero 文献
         </button>
-        <button className="secondary" type="button" onClick={() => setLocalSearchOpen(true)}>
+        <button className="secondary" type="button" onClick={() => { setLocalSearchMode("search"); setLocalSearchOpen(true); }}>
           本地搜索
+        </button>
+        <button className="secondary" type="button" onClick={() => { setFocusedStandaloneNoteId(undefined); setStandaloneNotesOpen(true); }}>
+          独立笔记
         </button>
         <div className="topbar-spacer" />
         <span className="autosave-state">已自动保存</span>
@@ -477,7 +602,10 @@ export function Workspace({
                     : "project-tree-root"
                 }
                 onClick={() => {
-                  setSelection({ type: "project", id: currentProject.id });
+                  setViewLevel("project");
+                  setActiveModuleId(null);
+                  setActivePaperId(null);
+                  setSelection(null);
                   setSettingsOpen(false);
                 }}
               >
@@ -493,7 +621,10 @@ export function Workspace({
                 modules={modules}
                 selectedId={selection?.type === "module" ? selection.id : null}
                 onSelect={(module) => {
-                  setSelection({ type: "module", id: module.id });
+                  setActiveModuleId(module.id);
+                  setActivePaperId(null);
+                  setViewLevel("module");
+                  setSelection(null);
                   setSettingsOpen(false);
                 }}
               />
@@ -532,12 +663,37 @@ export function Workspace({
 
         <section className="workspace-canvas">
           {error ? <div className="workspace-error">{error}</div> : null}
-          {graph ? (
-            <GraphCanvas
-              graph={graph}
+          {displayGraph ? (
+            <>
+              <nav className="graph-breadcrumb" aria-label="图谱层级">
+                <button type="button" className={viewLevel === "universe" ? "is-current" : ""} onClick={() => { setViewLevel("universe"); setSelection(null); }}>项目总层</button>
+                {viewLevel !== "universe" && currentProject ? (
+                  <button type="button" className={viewLevel === "project" ? "is-current" : ""} onClick={() => { setViewLevel("project"); setActiveModuleId(null); setActivePaperId(null); setSelection(null); }}>{currentProject.name}</button>
+                ) : null}
+                {(viewLevel === "module" || viewLevel === "paper") && activeModuleId ? (
+                  <button type="button" className={viewLevel === "module" ? "is-current" : ""} onClick={() => { setViewLevel("module"); setActivePaperId(null); setSelection(null); }}>{activeModule?.name ?? "未分类文献"}</button>
+                ) : null}
+                {viewLevel === "paper" && activePaperId ? <span className="is-current">论文聚焦</span> : null}
+              </nav>
+              <GraphCanvas
+              graph={displayGraph}
+              levelKey={`${viewLevel}:${currentProjectId ?? "none"}:${activeModuleId ?? "none"}:${activePaperId ?? "none"}`}
+              titleLanguage={titleLanguage}
               selectedRefId={selection?.id ?? null}
               onSelect={selectGraphNode}
+              onClearSelection={clearGraphSelection}
+              onActivateNode={activateGraphNode}
+              onTitleLanguageChange={(language) => {
+                setTitleLanguage(language);
+                void updateAppPreferences(language)
+                  .then((preferences) => setTitleLanguage(preferences.titleLanguage))
+                  .catch((reason) => setError(String(reason)));
+              }}
+              onAddZoteroPaper={() => { setSelectedCollection(null); setSearchOpen(true); }}
+              onAddFromLibrary={() => { setLocalSearchMode("add"); setLocalSearchOpen(true); }}
+              canAddPaper={Boolean(currentProject && currentProject.status !== "archived")}
               onSavePosition={async (position) => {
+                if (!graph || position.refId.startsWith("paper-fact:") || position.refId === UNASSIGNED_MODULE_ID || viewLevel === "universe") return displayGraph;
                 try {
                   const saved = await workspaceApi.saveNodePositions(graph.projectId, [
                     position,
@@ -551,12 +707,16 @@ export function Workspace({
                 }
               }}
               onSavePositions={async (positions) => {
-                const saved = await workspaceApi.saveNodePositions(graph.projectId, positions);
+                if (!graph || viewLevel === "universe") return displayGraph;
+                const persistent = positions.filter((position) => !position.refId.startsWith("paper-fact:") && position.refId !== UNASSIGNED_MODULE_ID);
+                if (!persistent.length) return displayGraph;
+                const saved = await workspaceApi.saveNodePositions(graph.projectId, persistent);
                 const displayed = externalExpanded ? await relationApi.getExpandedGraph(graph.projectId) : saved;
                 setGraph(displayed);
                 return displayed;
               }}
               onSaveView={async (view) => {
+                if (!graph || viewLevel === "universe") return displayGraph;
                 try {
                   const saved = await workspaceApi.saveGraphView(graph.projectId, view);
                   const displayed = externalExpanded ? await relationApi.getExpandedGraph(graph.projectId) : saved;
@@ -568,19 +728,27 @@ export function Workspace({
                 }
               }}
               onAutoArrange={async () => {
+                if (!graph || viewLevel === "universe") return displayGraph;
                 const saved = await workspaceApi.autoArrangeGraph(graph.projectId);
                 setGraph(saved);
                 return saved;
               }}
               onRemovePaper={async (paperId) => {
+                if (!graph) return;
                 if (!window.confirm("从当前项目移除该文献？全局文献及其他项目数据不会删除。")) return;
                 await libraryApi.removeFromProject(graph.projectId, paperId);
-                setSelection({ type: "project", id: graph.projectId });
+                setSelection(null);
+                if (activePaperId === paperId) {
+                  setActivePaperId(null);
+                  setPaperFocusInfo(null);
+                  setViewLevel(activeModuleId ? "module" : "project");
+                }
                 await refreshProjects(graph.projectId);
                 await refreshCurrentWorkspace();
               }}
               externalExpanded={externalExpanded}
               onToggleExternal={async (expanded) => {
+                if (!graph) return;
                 setExternalExpanded(expanded);
                 setGraph(expanded
                   ? await relationApi.getExpandedGraph(graph.projectId)
@@ -608,10 +776,12 @@ export function Workspace({
                 }
               }}
               onSetHidden={async (node, hidden) => {
+                if (!graph || node.refId.startsWith("paper-fact:") || node.refId === UNASSIGNED_MODULE_ID) return;
                 const saved = await workspaceApi.setNodeHidden(graph.projectId, node.nodeType, node.refId, hidden);
                 setGraph(externalExpanded ? await relationApi.getExpandedGraph(graph.projectId) : saved);
               }}
             />
+            </>
           ) : (
             <div className="workspace-welcome">
               <span>PROJECT / MODULE / PAPER</span>
@@ -664,6 +834,40 @@ export function Workspace({
               <button className="secondary full-width" type="button" onClick={onOpenProbe}>
                 打开只读 Zotero 技术探针
               </button>
+            </div>
+          ) : !selection ? (
+            <div className="inspector-content level-overview">
+              <span className="eyebrow">Current level overview</span>
+              <h2>{viewLevel === "universe" ? "项目总层" : viewLevel === "project" ? currentProject?.name ?? "项目层" : viewLevel === "module" ? activeModule?.name ?? "未分类文献" : paperFocusInfo?.title ?? "论文聚焦层"}</h2>
+              {viewLevel === "universe" ? (
+                <>
+                  <p>这里只显示项目星体。双击项目进入其模块层级，空白处可自由拖动视野。</p>
+                  <dl><dt>项目</dt><dd>{projects.length}</dd><dt>活动项目</dt><dd>{projects.filter((project) => project.status === "active").length}</dd></dl>
+                </>
+              ) : viewLevel === "project" ? (
+                <>
+                  <p>当前层只展示项目及模块。双击模块进入论文层。</p>
+                  <dl><dt>模块</dt><dd>{modules.length}</dd><dt>项目文献</dt><dd>{currentProject?.paperCount ?? 0}</dd></dl>
+                </>
+              ) : viewLevel === "module" ? (
+                <>
+                  <p>当前层展示模块及其子树中的论文。双击论文进入关键信息聚焦层。</p>
+                  <dl><dt>当前可见论文</dt><dd>{visiblePaperCount}</dd><dt>模块</dt><dd>{activeModule?.name ?? "未分类文献"}</dd></dl>
+                </>
+              ) : (
+                <>
+                  <p>论文周围连接元数据与已提升的关键条目；完整编辑仍可从论文右键菜单或右侧操作进入。</p>
+                  <dl><dt>关键信息</dt><dd>{paperFocusFacts.length}</dd><dt>标题语言</dt><dd>{titleLanguage === "chinese" ? "中文译名（缺省回退英文）" : "英文"}</dd></dl>
+                  {activePaperId ? <button type="button" onClick={() => setDetailTarget({ paperId: activePaperId, initialTab: "info" })}>打开完整文献详情</button> : null}
+                </>
+              )}
+              {viewLevel !== "universe" && currentProject?.status !== "archived" ? (
+                <div className="overview-actions">
+                  <button type="button" onClick={() => { setSelectedCollection(null); setSearchOpen(true); }}>添加 Zotero 文献</button>
+                  <button className="secondary" type="button" onClick={() => { setLocalSearchMode("add"); setLocalSearchOpen(true); }}>从总文献库添加</button>
+                </div>
+              ) : null}
+              <p className="muted">在图谱空白处右键也可添加文献；“居中”按钮可随时找回当前层级。</p>
             </div>
           ) : selectedExternal ? (
             <div className="inspector-content">
@@ -792,23 +996,30 @@ export function Workspace({
                 删除模块树
               </button>
             </div>
-          ) : currentProject ? (
+          ) : selectedProject ? (
             <div className="inspector-content">
               <span className="eyebrow">Research project</span>
-              <h2>{currentProject.name}</h2>
-              <p>{currentProject.description || "暂无项目说明。"}</p>
+              <h2>{selectedProject.name}</h2>
+              <p>{selectedProject.description || "暂无项目说明。"}</p>
               <dl>
                 <dt>状态</dt>
-                <dd>{currentProject.status === "active" ? "进行中" : "已归档"}</dd>
+                <dd>{selectedProject.status === "active" ? "进行中" : "已归档"}</dd>
                 <dt>模块</dt>
-                <dd>{currentProject.moduleCount}</dd>
+                <dd>{selectedProject.moduleCount}</dd>
                 <dt>文献</dt>
-                <dd>{currentProject.paperCount}</dd>
+                <dd>{selectedProject.paperCount}</dd>
               </dl>
+              <button type="button" onClick={() => {
+                setCurrentProjectId(selectedProject.id);
+                setViewLevel("project");
+                setActiveModuleId(null);
+                setActivePaperId(null);
+                setSelection(null);
+              }}>进入项目层</button>
               <button
                 type="button"
                 onClick={() =>
-                  setEditor({ kind: "edit-project", project: currentProject })
+                  setEditor({ kind: "edit-project", project: selectedProject })
                 }
               >
                 编辑项目
@@ -825,7 +1036,7 @@ export function Workspace({
               <button
                 className="secondary full-width"
                 type="button"
-                disabled={busy || currentProject.status === "archived"}
+                disabled={busy || selectedProject.status === "archived"}
                 onClick={() => void archiveCurrentProject()}
               >
                 归档项目
@@ -878,6 +1089,8 @@ export function Workspace({
           onImported={async (paper: ImportedPaper) => {
             await refreshProjects(currentProject.id);
             await refreshCurrentWorkspace();
+            setActivePaperId(paper.paperId);
+            setViewLevel("paper");
             setSelection({ type: "paper", id: paper.paperId });
           }}
         />
@@ -907,8 +1120,18 @@ export function Workspace({
         </Suspense>
       ) : null}
 
+      {standaloneNotesOpen ? (
+        <Suspense fallback={<div className="modal-backdrop"><div className="detail-empty">正在打开独立笔记…</div></div>}>
+          <StandaloneNotesDialog
+            focusNoteId={focusedStandaloneNoteId}
+            onClose={() => { setStandaloneNotesOpen(false); setFocusedStandaloneNoteId(undefined); }}
+          />
+        </Suspense>
+      ) : null}
+
       {localSearchOpen ? (
         <LocalSearchDialog
+          preferAddToCurrentProject={localSearchMode === "add"}
           currentProjectId={currentProjectId}
           currentPaperId={selectedPaper?.refId ?? selectedExternal?.refId ?? null}
           projects={projects}
@@ -920,12 +1143,19 @@ export function Workspace({
           }}
           onOpenResult={async (result: SearchResult, targetProjectId: string | null) => {
             setLocalSearchOpen(false);
+            if (result.entityType === "standalone_note") {
+              setFocusedStandaloneNoteId(result.entityId);
+              setStandaloneNotesOpen(true);
+              return;
+            }
             if (targetProjectId && targetProjectId !== currentProjectId) {
               setCurrentProjectId(targetProjectId);
               setExternalExpanded(false);
             }
             if (!result.paperId) return;
             if (result.entityType === "paper" && (result.inCurrentProject || targetProjectId)) {
+              setActivePaperId(result.paperId);
+              setViewLevel("paper");
               setSelection({ type: "paper", id: result.paperId });
               return;
             }

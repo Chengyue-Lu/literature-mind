@@ -525,6 +525,28 @@ fn normalize_doi(value: &str) -> String {
     without_prefix.trim().to_ascii_lowercase()
 }
 
+pub(crate) fn translated_title_from_extra(extra: &str) -> String {
+    extra
+        .lines()
+        .find_map(|line| {
+            let (key, value) = line.split_once(':').or_else(|| line.split_once('='))?;
+            let normalized_key = key
+                .chars()
+                .filter(|character| {
+                    !character.is_whitespace() && *character != '_' && *character != '-'
+                })
+                .flat_map(char::to_lowercase)
+                .collect::<String>();
+            let supported = matches!(
+                normalized_key.as_str(),
+                "titletranslation" | "translatedtitle" | "标题翻译" | "中文标题" | "译名"
+            );
+            let value = value.trim();
+            (supported && !value.is_empty()).then(|| value.to_string())
+        })
+        .unwrap_or_default()
+}
+
 fn note_preview(html: &str) -> String {
     let mut text = String::with_capacity(html.len());
     let mut in_tag = false;
@@ -586,8 +608,8 @@ mod tests {
 
     use super::{
         build_collection_index, collection_path, find_metric, normalize_doi, parse_library_paper,
-        parse_probe_paper, parse_year, RawCollection, RawItem, IMPACT_FACTOR_PATTERNS,
-        QUARTILE_PATTERNS,
+        parse_probe_paper, parse_year, translated_title_from_extra, RawCollection, RawItem,
+        IMPACT_FACTOR_PATTERNS, QUARTILE_PATTERNS,
     };
     use crate::config::AppConfig;
 
@@ -606,6 +628,21 @@ mod tests {
                 .value,
             "Q1"
         );
+    }
+
+    #[test]
+    fn parses_translated_title_from_common_extra_keys() {
+        assert_eq!(
+            translated_title_from_extra(
+                "Citation Key: demo\nTitle Translation: 面向科研的知识图谱"
+            ),
+            "面向科研的知识图谱"
+        );
+        assert_eq!(
+            translated_title_from_extra("中文标题 = 本地优先的文献工作台"),
+            "本地优先的文献工作台"
+        );
+        assert!(translated_title_from_extra("IF: 9.2").is_empty());
     }
 
     #[test]

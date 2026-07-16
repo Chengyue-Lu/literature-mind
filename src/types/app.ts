@@ -7,6 +7,10 @@ export interface AppStatus {
   startupError: string | null;
 }
 
+export interface AppPreferences {
+  titleLanguage: "english" | "chinese";
+}
+
 export interface BackupInfo {
   name: string;
   kind: "auto" | "manual";

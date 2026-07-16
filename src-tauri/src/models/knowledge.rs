@@ -107,3 +107,21 @@ pub struct NoteInput {
     pub title: String,
     pub content_md: String,
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandaloneNote {
+    pub id: String,
+    pub title: String,
+    pub content_md: String,
+    pub sort_order: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandaloneNoteInput {
+    pub title: String,
+    pub content_md: String,
+}

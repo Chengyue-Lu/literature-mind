@@ -5,12 +5,15 @@ use uuid::Uuid;
 
 use crate::data_root::DataPaths;
 use crate::db::{initialize_database, DatabaseRuntime};
-use crate::models::knowledge::{KnowledgeEntryInput, NoteInput, UpdatePaperProjectInput};
+use crate::models::knowledge::{
+    KnowledgeEntryInput, NoteInput, StandaloneNoteInput, UpdatePaperProjectInput,
+};
 
 use super::knowledge_service::{
-    create_knowledge_entry, create_note, delete_note, get_paper_info, list_knowledge_entries,
-    list_notes, list_paper_projects, promote_knowledge_entry, reorder_knowledge_entries,
-    update_note, update_paper_project,
+    create_knowledge_entry, create_note, create_standalone_note, delete_note,
+    delete_standalone_note, get_paper_info, list_knowledge_entries, list_notes,
+    list_paper_projects, list_standalone_notes, promote_knowledge_entry, reorder_knowledge_entries,
+    update_note, update_paper_project, update_standalone_note,
 };
 use super::workspace_service::{create_module, create_project, get_project_graph, ModuleInput};
 
@@ -275,5 +278,54 @@ fn paper_projects_list_all_memberships_and_only_update_selected_membership() {
     );
 
     drop(database);
+    fs::remove_dir_all(selected).expect("test root should clean");
+}
+
+#[test]
+fn standalone_notes_persist_autosave_and_search_index_updates() {
+    let (selected, paths, mut database, _project_id, _paper_id) = runtime("standalone-notes");
+    let note = create_standalone_note(
+        &mut database.connection,
+        &paths,
+        StandaloneNoteInput {
+            title: "跨论文研究计划".to_string(),
+            content_md: "初始内容".to_string(),
+        },
+    )
+    .expect("standalone note should create");
+    let saved = update_standalone_note(
+        &mut database.connection,
+        &paths,
+        note.id.clone(),
+        "跨论文研究计划".to_string(),
+        "自动保存后的独立内容".to_string(),
+    )
+    .expect("standalone note should update");
+    assert!(saved.content_md.contains("自动保存"));
+    let indexed: bool = database
+        .connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM search_documents
+             WHERE entity_type = 'standalone_note' AND entity_id = ?1
+               AND body = '自动保存后的独立内容')",
+            params![note.id],
+            |row| row.get(0),
+        )
+        .expect("standalone note index should read");
+    assert!(indexed);
+    drop(database);
+    let mut reopened = initialize_database(&paths).expect("database should reopen");
+    assert_eq!(
+        list_standalone_notes(&reopened.connection)
+            .expect("standalone notes should reload")
+            .len(),
+        1
+    );
+    delete_standalone_note(&mut reopened.connection, &paths, note.id)
+        .expect("standalone note should delete");
+    assert!(list_standalone_notes(&reopened.connection)
+        .expect("standalone notes should reload")
+        .is_empty());
+    drop(reopened);
     fs::remove_dir_all(selected).expect("test root should clean");
 }

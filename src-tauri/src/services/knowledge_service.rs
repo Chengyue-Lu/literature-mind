@@ -8,7 +8,7 @@ use crate::db::{now_utc, prepare_write};
 use crate::error::AppError;
 use crate::models::knowledge::{
     KnowledgeEntry, KnowledgeEntryInput, Note, NoteInput, PaperInfo, PaperProjectMembership,
-    UpdatePaperProjectInput,
+    StandaloneNote, StandaloneNoteInput, UpdatePaperProjectInput,
 };
 use crate::repositories::knowledge_repository as repository;
 use crate::repositories::workspace_repository;
@@ -268,6 +268,60 @@ pub fn delete_note(
     Ok(())
 }
 
+pub fn list_standalone_notes(connection: &Connection) -> Result<Vec<StandaloneNote>, AppError> {
+    repository::list_standalone_notes(connection)
+}
+
+pub fn create_standalone_note(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    input: StandaloneNoteInput,
+) -> Result<StandaloneNote, AppError> {
+    validate_note(&input.title, &input.content_md)?;
+    prepare_write(connection, paths)?;
+    let id = Uuid::new_v4().to_string();
+    let now = now_utc();
+    let sort_order = repository::next_standalone_note_sort_order(connection)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::insert_standalone_note(
+        &transaction,
+        &id,
+        input.title.trim(),
+        &input.content_md,
+        sort_order,
+        &now,
+    )?;
+    transaction.commit()?;
+    find_standalone_note(connection, &id)
+}
+
+pub fn update_standalone_note(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    id: String,
+    title: String,
+    content_md: String,
+) -> Result<StandaloneNote, AppError> {
+    validate_note(&title, &content_md)?;
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::update_standalone_note(&transaction, &id, title.trim(), &content_md, &now_utc())?;
+    transaction.commit()?;
+    find_standalone_note(connection, &id)
+}
+
+pub fn delete_standalone_note(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    id: String,
+) -> Result<(), AppError> {
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::delete_standalone_note(&transaction, &id)?;
+    transaction.commit()?;
+    Ok(())
+}
+
 fn validate_entry(entry_type: &str, title: &str, content: &str) -> Result<(), AppError> {
     const TYPES: &[&str] = &[
         "conclusion",
@@ -351,4 +405,11 @@ fn find_note(connection: &Connection, paper_id: &str, id: &str) -> Result<Note, 
         .into_iter()
         .find(|note| note.id == id)
         .ok_or_else(|| AppError::NotFound(format!("笔记 {id}")))
+}
+
+fn find_standalone_note(connection: &Connection, id: &str) -> Result<StandaloneNote, AppError> {
+    repository::list_standalone_notes(connection)?
+        .into_iter()
+        .find(|note| note.id == id)
+        .ok_or_else(|| AppError::NotFound(format!("独立笔记 {id}")))
 }

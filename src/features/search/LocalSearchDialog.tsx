@@ -10,11 +10,13 @@ const ENTITY_LABELS: Record<SearchEntityType, string> = {
   paper: "文献",
   knowledge_entry: "关键条目",
   note: "本地笔记",
+  standalone_note: "独立笔记",
   zotero_note: "Zotero 笔记",
   relation: "关系",
 };
 
 interface LocalSearchDialogProps {
+  preferAddToCurrentProject?: boolean;
   currentProjectId: string | null;
   currentPaperId: string | null;
   projects: Project[];
@@ -24,9 +26,9 @@ interface LocalSearchDialogProps {
   onProjectChanged: () => Promise<void>;
 }
 
-export function LocalSearchDialog({ currentProjectId, currentPaperId, projects, modules, onClose, onOpenResult, onProjectChanged }: LocalSearchDialogProps) {
+export function LocalSearchDialog({ preferAddToCurrentProject = false, currentProjectId, currentPaperId, projects, modules, onClose, onOpenResult, onProjectChanged }: LocalSearchDialogProps) {
   const [query, setQuery] = useState("");
-  const [scope, setScope] = useState<SearchScope>(currentProjectId ? "current_project" : "all_projects");
+  const [scope, setScope] = useState<SearchScope>(preferAddToCurrentProject ? "all_projects" : currentProjectId ? "current_project" : "all_projects");
   const [entityTypes, setEntityTypes] = useState<SearchEntityType[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [moduleId, setModuleId] = useState<string | null>(null);
@@ -96,7 +98,7 @@ export function LocalSearchDialog({ currentProjectId, currentPaperId, projects, 
     <div className="modal-backdrop local-search-modal" role="dialog" aria-modal="true">
       <section className="local-search-dialog">
         <header className="local-search-header">
-          <div><span className="eyebrow">Local research search</span><h2>搜索 LiteratureMind</h2></div>
+          <div><span className="eyebrow">Local research search</span><h2>{preferAddToCurrentProject ? "从总文献库添加" : "搜索 LiteratureMind"}</h2></div>
           <button className="secondary" type="button" onClick={onClose}>关闭</button>
         </header>
         <div className="local-search-query">
@@ -136,13 +138,13 @@ export function LocalSearchDialog({ currentProjectId, currentPaperId, projects, 
                   <article key={`${result.entityType}:${result.entityId}`}>
                     <button className="search-result-main" type="button" onClick={() => void onOpenResult(result, result.inCurrentProject ? currentProjectId : otherProject)}>
                       <strong>{result.title || result.paperTitle}</strong>
-                      {result.entityType !== "paper" ? <span>{result.paperTitle}</span> : null}
+                      {result.entityType !== "paper" && result.paperTitle ? <span>{result.paperTitle}</span> : null}
                       <p>{result.snippet || `匹配字段：${result.matchedField}`}</p>
                     </button>
                     <div>
                       {result.inCurrentProject ? <button type="button" onClick={() => void onOpenResult(result, currentProjectId)}>定位</button> : null}
                       {!result.inCurrentProject && otherProject ? <button type="button" onClick={() => void onOpenResult(result, otherProject)}>切换至 {otherProjectName ?? "其他项目"}</button> : null}
-                      {!result.inCurrentProject && !otherProject && currentProjectId && result.paperId ? <button type="button" onClick={() => void addAndOpen(result)}>加入当前项目</button> : null}
+                      {!result.inCurrentProject && currentProjectId && result.paperId ? <button type="button" onClick={() => void addAndOpen(result)}>加入当前项目</button> : null}
                     </div>
                   </article>
                 );

@@ -6,7 +6,7 @@
 - React + TypeScript + Vite 前端
 - Rust 后端
 - SQLite / rusqlite（bundled + backup），启用 foreign keys、WAL、事务、前向迁移和校验备份
-- Cytoscape.js preset 图谱；无持续布局，低缩放使用紧凑标签
+- Cytoscape.js preset 分层图谱；无持续布局，低缩放使用紧凑标签
 
 ## 安全边界
 
@@ -32,4 +32,4 @@ React ProbePage
 
 ## 正式模块边界
 
-后端按 `commands / db / models / repositories / services / zotero / search / backup / export` 拆分。Repository 管理 SQL，Service 管理用例和事务，Tauri command 只做边界转换。前端按 graph、projects、library、knowledge、relations、search 和 settings 分区；文献详情与 Markdown/KaTeX 懒加载。
+后端按 `commands / db / models / repositories / services / zotero / search / backup / export` 拆分。Repository 管理 SQL，Service 管理用例和事务，Tauri command 只做边界转换。前端按 graph、projects、library、knowledge、relations、search 和 settings 分区；文献详情、独立笔记编辑器与 Markdown/KaTeX 懒加载。分层图谱是同一份持久化项目图的只读投影：总层投影项目，项目层投影模块，模块层投影文献，文献伪子层在前端生成元数据节点，不额外复制科研数据。

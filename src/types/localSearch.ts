@@ -1,5 +1,5 @@
 export type SearchScope = "current_project" | "all_projects" | "current_paper";
-export type SearchEntityType = "paper" | "knowledge_entry" | "note" | "zotero_note" | "relation";
+export type SearchEntityType = "paper" | "knowledge_entry" | "note" | "standalone_note" | "zotero_note" | "relation";
 
 export interface SearchRequest {
   query: string;

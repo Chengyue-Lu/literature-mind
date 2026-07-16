@@ -2,7 +2,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::AppError;
 use crate::models::knowledge::{
-    KnowledgeEntry, Note, PaperInfo, PaperProjectMembership, ZoteroNote,
+    KnowledgeEntry, Note, PaperInfo, PaperProjectMembership, StandaloneNote, ZoteroNote,
 };
 use crate::repositories::library_repository;
 
@@ -425,6 +425,74 @@ pub fn parent_would_cycle(
 pub fn delete_note_tree(connection: &Connection, id: &str) -> Result<(), AppError> {
     if connection.execute("DELETE FROM notes WHERE id = ?1", params![id])? == 0 {
         return Err(AppError::NotFound(format!("笔记 {id}")));
+    }
+    Ok(())
+}
+
+pub fn list_standalone_notes(connection: &Connection) -> Result<Vec<StandaloneNote>, AppError> {
+    let mut statement = connection.prepare(
+        "SELECT id, title, content_md, sort_order, created_at, updated_at
+         FROM standalone_notes ORDER BY sort_order, updated_at DESC",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok(StandaloneNote {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            content_md: row.get(2)?,
+            sort_order: row.get(3)?,
+            created_at: row.get(4)?,
+            updated_at: row.get(5)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn next_standalone_note_sort_order(connection: &Connection) -> Result<i64, AppError> {
+    connection
+        .query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM standalone_notes",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(AppError::from)
+}
+
+pub fn insert_standalone_note(
+    connection: &Connection,
+    id: &str,
+    title: &str,
+    content_md: &str,
+    sort_order: i64,
+    now: &str,
+) -> Result<(), AppError> {
+    connection.execute(
+        "INSERT INTO standalone_notes(id, title, content_md, sort_order, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+        params![id, title, content_md, sort_order, now],
+    )?;
+    Ok(())
+}
+
+pub fn update_standalone_note(
+    connection: &Connection,
+    id: &str,
+    title: &str,
+    content_md: &str,
+    now: &str,
+) -> Result<(), AppError> {
+    if connection.execute(
+        "UPDATE standalone_notes SET title = ?2, content_md = ?3, updated_at = ?4 WHERE id = ?1",
+        params![id, title, content_md, now],
+    )? == 0
+    {
+        return Err(AppError::NotFound(format!("独立笔记 {id}")));
+    }
+    Ok(())
+}
+
+pub fn delete_standalone_note(connection: &Connection, id: &str) -> Result<(), AppError> {
+    if connection.execute("DELETE FROM standalone_notes WHERE id = ?1", params![id])? == 0 {
+        return Err(AppError::NotFound(format!("独立笔记 {id}")));
     }
     Ok(())
 }

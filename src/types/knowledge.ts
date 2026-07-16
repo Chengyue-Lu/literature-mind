@@ -77,3 +77,12 @@ export interface Note {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface StandaloneNote {
+  id: string;
+  title: string;
+  contentMd: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}

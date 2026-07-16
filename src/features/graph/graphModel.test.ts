@@ -5,7 +5,12 @@ import { expect, test } from "vitest";
 import cytoscape from "cytoscape";
 
 import type { ProjectGraph } from "../../types/workspace.ts";
-import { graphElements, nearestPaperTarget } from "./graphModel.ts";
+import {
+  graphElements,
+  graphForHierarchy,
+  nearestPaperTarget,
+  paperDisplayLabel,
+} from "./graphModel.ts";
 
 test("relation drag selects only the nearest paper inside the drop radius", () => {
   const candidates = [
@@ -32,6 +37,8 @@ test("1000 paper nodes and 2000 edges build as a preset graph without continuous
         nodeType: "project",
         refId: "project",
         label: "Project",
+        title: "Project",
+        translatedTitle: "",
         parentRefId: null,
         x: 0,
         y: 0,
@@ -50,6 +57,8 @@ test("1000 paper nodes and 2000 edges build as a preset graph without continuous
         nodeType: "paper" as const,
         refId: `paper-${index}`,
         label: `Author 2026\nPaper ${index}`,
+        title: `Paper ${index}`,
+        translatedTitle: index === 0 ? "论文零" : "",
         parentRefId: "project",
         x: (index % 25) * 100,
         y: Math.floor(index / 25) * 100,
@@ -102,7 +111,7 @@ test("1000 paper nodes and 2000 edges build as a preset graph without continuous
   expect(cy.edges().length).toBe(2000);
   expect(elapsed, `headless preset construction took ${elapsed.toFixed(1)} ms`).toBeLessThan(2_000);
   expect(memoryDelta, `incremental RSS was ${(memoryDelta / 1024 / 1024).toFixed(1)} MB`).toBeLessThan(250 * 1024 * 1024);
-  expect(Number(cy.getElementById("paper-0").data("size"))).toBeLessThan(Number(cy.getElementById("paper-4").data("size")));
+  expect(Number(cy.getElementById("paper-0").data("nodeWidth"))).toBeLessThan(Number(cy.getElementById("paper-4").data("nodeWidth")));
   expect(Number(cy.getElementById("paper-0").data("borderWidth"))).toBeLessThan(Number(cy.getElementById("paper-4").data("borderWidth")));
   const dragged = cy.getElementById("paper-500");
   const dragStarted = performance.now();
@@ -112,4 +121,38 @@ test("1000 paper nodes and 2000 edges build as a preset graph without continuous
   const dragElapsed = performance.now() - dragStarted;
   expect(dragElapsed, `1000 position frames took ${dragElapsed.toFixed(1)} ms`).toBeLessThan(1_000);
   cy.destroy();
+});
+
+test("title language uses Extra translation and falls back to the original title", () => {
+  const translated = {
+    nodeType: "paper" as const, refId: "paper", label: "Author 2026\nEnglish title",
+    title: "English title", translatedTitle: "中文译名", parentRefId: "project", x: 0, y: 0,
+    pinned: false, collapsed: false, hidden: false, importance: 3, readingLevel: 0,
+    colorKeys: [], moduleIds: [], sourceState: "available", hasPdf: false, inMultipleProjects: false,
+  };
+  expect(paperDisplayLabel(translated, "chinese")).toBe("Author 2026\n中文译名");
+  expect(paperDisplayLabel({ ...translated, translatedTitle: "" }, "chinese")).toBe("Author 2026\nEnglish title");
+});
+
+test("hierarchy projection keeps each level bounded", () => {
+  const graph: ProjectGraph = {
+    projectId: "project",
+    view: { viewportX: 12, viewportY: 20, zoom: 0.8, showMembershipEdges: true, showRelationLabels: false },
+    nodes: [
+      { nodeType: "project", refId: "project", label: "Project", title: "Project", translatedTitle: "", parentRefId: null, x: 0, y: 0, pinned: true, collapsed: false, hidden: false, importance: null, readingLevel: null, colorKeys: [], moduleIds: [], sourceState: null, hasPdf: false, inMultipleProjects: false },
+      { nodeType: "module", refId: "module", label: "Module", title: "Module", translatedTitle: "", parentRefId: "project", x: 0, y: 0, pinned: false, collapsed: false, hidden: false, importance: null, readingLevel: null, colorKeys: ["sage"], moduleIds: [], sourceState: null, hasPdf: false, inMultipleProjects: false },
+      { nodeType: "paper", refId: "paper", label: "Author\nPaper", title: "Paper", translatedTitle: "论文", parentRefId: "project", x: 0, y: 0, pinned: false, collapsed: false, hidden: false, importance: 3, readingLevel: 1, colorKeys: ["sage"], moduleIds: ["module"], sourceState: "available", hasPdf: true, inMultipleProjects: false },
+      { nodeType: "knowledge", refId: "knowledge", label: "结论", title: "结论", translatedTitle: "", parentRefId: "paper", x: 0, y: 0, pinned: false, collapsed: false, hidden: false, importance: null, readingLevel: null, colorKeys: [], moduleIds: [], sourceState: null, hasPdf: false, inMultipleProjects: false },
+    ],
+    edges: [
+      { id: "pm", sourceRefId: "project", targetRefId: "module", edgeType: "membership", label: "", relationClass: "", relationType: "", scopeProjectId: "project" },
+      { id: "mp", sourceRefId: "module", targetRefId: "paper", edgeType: "membership", label: "", relationClass: "", relationType: "", scopeProjectId: "project" },
+      { id: "pk", sourceRefId: "paper", targetRefId: "knowledge", edgeType: "membership", label: "", relationClass: "", relationType: "", scopeProjectId: "project" },
+    ],
+  };
+  expect(graphForHierarchy(graph, "project", null, null).nodes.map((node) => node.nodeType)).toEqual(["project", "module"]);
+  expect(graphForHierarchy(graph, "module", "module", null).nodes.map((node) => node.nodeType)).toEqual(["module", "paper"]);
+  const paperLayer = graphForHierarchy(graph, "paper", "module", "paper", [{ key: "year", label: "年份\n2026" }]);
+  expect(paperLayer.nodes.map((node) => node.refId)).toEqual(["paper", "paper-fact:paper:year", "knowledge"]);
+  expect(paperLayer.edges).toHaveLength(2);
 });

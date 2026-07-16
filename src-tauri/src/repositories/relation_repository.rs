@@ -344,15 +344,17 @@ pub fn list_external_nodes(
                     first_creator,
                     year.map(|value| format!(" {value}")).unwrap_or_default(),
                     if short_title.is_empty() {
-                        title
+                        &title
                     } else {
-                        short_title
+                        &short_title
                     }
                 );
                 GraphNode {
                     node_type: "external_paper".to_string(),
                     ref_id: id,
                     label,
+                    title,
+                    translated_title: String::new(),
                     parent_ref_id: None,
                     x: angle.cos() * 460.0,
                     y: angle.sin() * 320.0,

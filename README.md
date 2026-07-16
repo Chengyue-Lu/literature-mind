@@ -2,12 +2,12 @@
 
 LiteratureMind 是面向 Windows 的本地优先科研文献知识图谱软件。Zotero 仅作为只读元数据和附件来源，所有 LiteratureMind 科研数据保存在用户指定的本地目录。
 
-0.1.1 已完成构建指南 Phase 0–9，并修复 Windows 首次选择科研数据目录时无法定位当前 EXE 的问题。软件包括真实 Zotero Local API 字段探查、便携数据根目录、前向 SQLite migrations、项目/多级模块 CRUD、Zotero 只读搜索与完整导入、持久化文献气泡图谱、关键条目与多级 Markdown 笔记、人工关系系统、中文 trigram 本地知识搜索、安全刷新/重绑、备份恢复、项目导出，以及 Windows release/NSIS 发布验证。
+0.2.0 在完整 MVP 上重新组织图谱工作区：项目总层、项目模块层、模块文献层和文献聚焦伪子层逐级展开；空白区域可自由平移并取消选择，右键空白处可直接添加文献。文献改用矩形节点，可按偏好显示英文或 Extra 中的中文译名，同时新增可搜索、自动保存的独立 Markdown 笔记。
 
-## Windows 0.1.1
+## Windows 0.2.0
 
 - 便携 EXE：`src-tauri/target/release/literature-mind.exe`
-- 当前用户安装包：`src-tauri/target/release/bundle/nsis/LiteratureMind_0.1.1_x64-setup.exe`
+- 当前用户安装包：`src-tauri/target/release/bundle/nsis/LiteratureMind_0.2.0_x64-setup.exe`
 - 安装与数据目录说明：`docs/INSTALLATION.md`
 
 ## 本地开发
@@ -42,3 +42,4 @@ pnpm tauri dev
 - `docs/PHASE9.md`：Phase 9 完成报告
 - `docs/REQUIREMENTS_AUDIT.md`：MVP 逐项审计
 - `docs/INSTALLATION.md`：安装、数据目录、升级与文件校验
+- `docs/UX_0.2.0.md`：分层图谱、标题语言、右键添加与独立笔记

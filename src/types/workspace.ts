@@ -26,6 +26,8 @@ export interface GraphNode {
   nodeType: "project" | "module" | "paper" | "knowledge" | "external_paper";
   refId: string;
   label: string;
+  title: string;
+  translatedTitle: string;
   parentRefId: string | null;
   x: number;
   y: number;

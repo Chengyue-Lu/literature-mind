@@ -8,12 +8,20 @@ import type {
   NodePositionInput,
   ProjectGraph,
 } from "../../types/workspace";
-import { graphElements, nearestPaperTarget } from "./graphModel";
+import { graphElements, nearestPaperTarget, type TitleLanguage } from "./graphModel";
 
 interface GraphCanvasProps {
   graph: ProjectGraph;
+  levelKey: string;
+  titleLanguage: TitleLanguage;
   selectedRefId: string | null;
   onSelect: (node: GraphNode) => void;
+  onClearSelection: () => void;
+  onActivateNode: (node: GraphNode) => void;
+  onTitleLanguageChange: (language: TitleLanguage) => void;
+  onAddZoteroPaper: () => void;
+  onAddFromLibrary: () => void;
+  canAddPaper: boolean;
   onSavePosition: (position: NodePositionInput) => Promise<ProjectGraph>;
   onSavePositions: (positions: NodePositionInput[]) => Promise<ProjectGraph>;
   onSaveView: (view: GraphView) => Promise<ProjectGraph>;
@@ -29,11 +37,9 @@ interface GraphCanvasProps {
   onSetHidden: (node: GraphNode, hidden: boolean) => Promise<void>;
 }
 
-interface ContextMenuState {
-  node: GraphNode;
-  x: number;
-  y: number;
-}
+type ContextMenuState =
+  | { kind: "node"; node: GraphNode; x: number; y: number }
+  | { kind: "canvas"; x: number; y: number };
 
 const cytoscapeStyle: cytoscape.StylesheetJson = [
   {
@@ -78,16 +84,29 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
     },
   },
   {
-    selector: 'node[nodeType = "paper"]',
+    selector: 'node[nodeType = "project"][universe = 1]',
     style: {
       shape: "ellipse",
-      width: "data(size)",
-      height: "data(size)",
+      width: 148,
+      height: 148,
+      "background-color": "#24352a",
+      "border-color": "#92b59b",
+      "border-width": 3,
+      "text-max-width": "118px",
+      "font-size": 12,
+    },
+  },
+  {
+    selector: 'node[nodeType = "paper"]',
+    style: {
+      shape: "round-rectangle",
+      width: "data(nodeWidth)",
+      height: "data(nodeHeight)",
       "background-color": "#22282b",
       "border-color": "data(color)",
       "border-width": "data(borderWidth)",
       "font-size": 9,
-      "text-max-width": "112px",
+      "text-max-width": "148px",
     },
   },
   {
@@ -200,7 +219,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
     }
     const cy = cytoscape({
       container: containerRef.current,
-      elements: graphElements(graphRef.current),
+      elements: graphElements(graphRef.current, callbacksRef.current.titleLanguage),
       style: cytoscapeStyle,
       layout: { name: "preset", fit: false },
       zoom: graphRef.current.view.zoom,
@@ -212,7 +231,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
       maxZoom: 3,
       wheelSensitivity: 0.18,
       boxSelectionEnabled: true,
-      selectionType: "additive",
+      selectionType: "single",
       autoungrabify: false,
       autounselectify: false,
     });
@@ -225,14 +244,18 @@ export function GraphCanvas(props: GraphCanvasProps) {
       callbacksRef.current.onSelect(node);
       const now = performance.now();
       const previousTap = lastTapRef.current;
-      if (node.nodeType === "paper" && previousTap && previousTap.id === id && now - previousTap.at < 320) {
-        callbacksRef.current.onOpenDetails(id);
+      if (previousTap && previousTap.id === id && now - previousTap.at < 320) {
+        callbacksRef.current.onActivateNode(node);
       }
       lastTapRef.current = { id, at: now };
       setContextMenu(null);
     });
     cy.on("tap", (event) => {
-      if (event.target === cy) setContextMenu(null);
+      if (event.target === cy) {
+        cy.$(":selected").unselect();
+        callbacksRef.current.onClearSelection();
+        setContextMenu(null);
+      }
     });
     cy.on("dragfree", "node", (event) => {
       const id = event.target.id();
@@ -287,7 +310,18 @@ export function GraphCanvas(props: GraphCanvasProps) {
       if (!node) return;
       callbacksRef.current.onSelect(node);
       setContextMenu({
+        kind: "node",
         node,
+        x: event.renderedPosition.x,
+        y: event.renderedPosition.y,
+      });
+    });
+    cy.on("cxttap", (event) => {
+      if (event.target !== cy) return;
+      cy.$(":selected").unselect();
+      callbacksRef.current.onClearSelection();
+      setContextMenu({
+        kind: "canvas",
         x: event.renderedPosition.x,
         y: event.renderedPosition.y,
       });
@@ -333,7 +367,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
     suppressViewSaveRef.current = true;
     cy.batch(() => {
       cy.elements().remove();
-      cy.add(graphElements(props.graph));
+      cy.add(graphElements(props.graph, props.titleLanguage));
       cy.zoom(props.graph.view.zoom);
       cy.pan({ x: props.graph.view.viewportX, y: props.graph.view.viewportY });
       const compact = props.graph.view.zoom < 0.58;
@@ -344,7 +378,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
     window.requestAnimationFrame(() => {
       suppressViewSaveRef.current = false;
     });
-  }, [props.graph]);
+  }, [props.graph, props.titleLanguage]);
 
   useEffect(() => {
     const cy = cyRef.current;
@@ -371,13 +405,32 @@ export function GraphCanvas(props: GraphCanvasProps) {
 
   useEffect(() => {
     const cy = cyRef.current;
-    if (!cy || !props.selectedRefId) return;
+    if (!cy) return;
+    cy.$(":selected").unselect();
+    if (!props.selectedRefId) return;
     const node = cy.getElementById(props.selectedRefId);
     if (!node.length) return;
-    cy.$(":selected").unselect();
     node.select();
-    cy.animate({ center: { eles: node }, duration: 150 });
   }, [props.selectedRefId, props.graph]);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const frame = window.requestAnimationFrame(() => {
+      const visible = cy.elements().filter((element) => element.visible());
+      if (visible.length) {
+        cy.fit(visible, 56);
+        const pan = cy.pan();
+        void callbacksRef.current.onSaveView({
+          ...graphRef.current.view,
+          viewportX: pan.x,
+          viewportY: pan.y,
+          zoom: cy.zoom(),
+        });
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [props.levelKey]);
 
   const autoArrange = async () => {
     setUndoPositions(
@@ -398,13 +451,28 @@ export function GraphCanvas(props: GraphCanvasProps) {
     await props.onSaveView({ ...props.graph.view, ...patch });
   };
 
+  const centerVisible = () => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const visible = cy.elements().filter((element) => element.visible());
+    if (!visible.length) return;
+    cy.fit(visible, 56);
+    const pan = cy.pan();
+    void props.onSaveView({
+      ...props.graph.view,
+      viewportX: pan.x,
+      viewportY: pan.y,
+      zoom: cy.zoom(),
+    });
+  };
+
   return (
     <section className="graph-stage" aria-label="项目文献图谱">
       <div className="graph-controls">
         <button type="button" title="缩小" onClick={() => void setViewport({ zoom: Math.max(0.2, props.graph.view.zoom - 0.1) })}>−</button>
         <span>{Math.round(props.graph.view.zoom * 100)}%</span>
         <button type="button" title="放大" onClick={() => void setViewport({ zoom: Math.min(3, props.graph.view.zoom + 0.1) })}>+</button>
-        <button type="button" onClick={() => void setViewport({ viewportX: 0, viewportY: 0, zoom: 1 })}>居中</button>
+        <button type="button" onClick={centerVisible}>居中</button>
         <button type="button" disabled={props.externalExpanded} title={props.externalExpanded ? "关闭外部关联后可整理" : undefined} onClick={() => void autoArrange()}>一次性整理</button>
         <button type="button" disabled={!undoPositions} onClick={() => void undoArrange()}>撤销整理</button>
         <button
@@ -418,6 +486,13 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <label className="graph-filter">
           <input type="checkbox" checked={pdfOnly} onChange={(event) => setPdfOnly(event.target.checked)} />
           仅 PDF
+        </label>
+        <label className="graph-filter title-language-filter">
+          标题
+          <select value={props.titleLanguage} onChange={(event) => props.onTitleLanguageChange(event.target.value as TitleLanguage)}>
+            <option value="english">英文</option>
+            <option value="chinese">中文译名</option>
+          </select>
         </label>
         <label className="graph-filter">
           <input type="checkbox" checked={showHidden} onChange={(event) => setShowHidden(event.target.checked)} />
@@ -457,24 +532,43 @@ export function GraphCanvas(props: GraphCanvasProps) {
       />
       {contextMenu ? (
         <div className="graph-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
-          <strong>{contextMenu.node.label}</strong>
-          {contextMenu.node.nodeType === "paper" ? (
+          {contextMenu.kind === "canvas" ? (
             <>
-              <button type="button" onClick={() => { props.onOpenDetails(contextMenu.node.refId); setContextMenu(null); }}>打开详情</button>
-              <button type="button" disabled={!contextMenu.node.hasPdf} onClick={() => void props.onOpenPdf(contextMenu.node.refId)}>打开 PDF</button>
-              <button type="button" onClick={() => setContextMenu(null)}>调整重要度（右侧）</button>
-              <button type="button" onClick={() => setContextMenu(null)}>移动到模块（右侧）</button>
-              <button type="button" onClick={() => void props.onSetHidden(contextMenu.node, !contextMenu.node.hidden).then(() => setContextMenu(null))}>
-                {contextMenu.node.hidden ? "取消隐藏" : "隐藏节点"}
-              </button>
-              <button type="button" onClick={() => { props.onCreateRelation(contextMenu.node.refId); setContextMenu(null); }}>创建关系</button>
-              <button type="button" onClick={() => void props.onRefreshPaper(contextMenu.node.refId).then(() => setContextMenu(null))}>刷新 Zotero</button>
-              <button className="danger" type="button" onClick={() => void props.onRemovePaper(contextMenu.node.refId)}>从项目移除</button>
+              <strong>当前层级</strong>
+              <button type="button" disabled={!props.canAddPaper} onClick={() => { props.onAddZoteroPaper(); setContextMenu(null); }}>从 Zotero 添加文献</button>
+              <button type="button" disabled={!props.canAddPaper} onClick={() => { props.onAddFromLibrary(); setContextMenu(null); }}>从总文献库添加</button>
+              <button type="button" onClick={() => { centerVisible(); setContextMenu(null); }}>居中当前层级</button>
             </>
-          ) : null}
+          ) : (
+            <>
+              <strong>{contextMenu.node.label}</strong>
+              {contextMenu.node.nodeType === "project" || contextMenu.node.nodeType === "module" || contextMenu.node.nodeType === "paper" ? (
+                <button type="button" onClick={() => { props.onActivateNode(contextMenu.node); setContextMenu(null); }}>进入此层</button>
+              ) : null}
+              {contextMenu.node.nodeType === "paper" ? (
+                <>
+                  <button type="button" onClick={() => { props.onOpenDetails(contextMenu.node.refId); setContextMenu(null); }}>打开完整详情</button>
+                  <button type="button" disabled={!contextMenu.node.hasPdf} onClick={() => void props.onOpenPdf(contextMenu.node.refId)}>打开 PDF</button>
+                  <button type="button" onClick={() => setContextMenu(null)}>调整重要度（右侧）</button>
+                  <button type="button" onClick={() => setContextMenu(null)}>移动到模块（右侧）</button>
+                  <button type="button" onClick={() => void props.onSetHidden(contextMenu.node, !contextMenu.node.hidden).then(() => setContextMenu(null))}>
+                    {contextMenu.node.hidden ? "取消隐藏" : "隐藏节点"}
+                  </button>
+                  <button type="button" onClick={() => { props.onCreateRelation(contextMenu.node.refId); setContextMenu(null); }}>创建关系</button>
+                  <button type="button" onClick={() => void props.onRefreshPaper(contextMenu.node.refId).then(() => setContextMenu(null))}>刷新 Zotero</button>
+                  <button className="danger" type="button" onClick={() => void props.onRemovePaper(contextMenu.node.refId)}>从项目移除</button>
+                </>
+              ) : null}
+            </>
+          )}
         </div>
       ) : null}
-      {props.graph.nodes.length === 1 ? (
+      {props.graph.projectId === "__universe__" && props.graph.nodes.length === 0 ? (
+        <div className="graph-empty-hint">
+          <strong>项目总层还是空的</strong>
+          <span>使用顶部“新建项目”建立第一颗项目星体。</span>
+        </div>
+      ) : props.graph.projectId !== "__universe__" && props.graph.nodes.length === 1 ? (
         <div className="graph-empty-hint">
           <strong>图谱准备就绪</strong>
           <span>创建模块或导入 Zotero 文献后，节点会出现在这里。</span>

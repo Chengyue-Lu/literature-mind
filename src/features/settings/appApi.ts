@@ -1,10 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
-import type { AppStatus, BackupInfo, ExportInfo } from "../../types/app";
+import type { AppPreferences, AppStatus, BackupInfo, ExportInfo } from "../../types/app";
 
 export function getAppStatus(): Promise<AppStatus> {
   return invoke<AppStatus>("get_app_status");
+}
+
+export function getAppPreferences(): Promise<AppPreferences> {
+  return invoke<AppPreferences>("get_app_preferences");
+}
+
+export function updateAppPreferences(titleLanguage: AppPreferences["titleLanguage"]): Promise<AppPreferences> {
+  return invoke<AppPreferences>("update_app_preferences", { input: { titleLanguage } });
 }
 
 export async function chooseAndInitializeDataRoot(): Promise<AppStatus | null> {

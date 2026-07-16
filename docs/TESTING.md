@@ -124,3 +124,14 @@ Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra
 - 全新目录 release EXE 在 527 ms 出现可响应窗口，空工作区工作集约 23 MB；第二实例 48 ms 内 code 0 退出。
 - `pnpm tauri build` 生成 15,022,080 byte release EXE 和 5,111,466 byte current-user NSIS 安装包。
 - 最终 `pnpm lint`、`pnpm test`、`pnpm build`、`cargo fmt`、严格 Clippy、全部 Rust 测试和 diff whitespace 检查通过。
+
+## 0.2.0 分层工作区增量验证
+
+- schema version 升至 4；v3 → v4 前向迁移新增独立笔记及其 FTS 同步 trigger，迁移前仍创建校验备份。
+- Rust 测试总数增至 54：新增中文标题 Extra 解析、标题语言偏好重启持久化、独立笔记 CRUD/重启持久化/搜索同步覆盖。
+- Vitest 增至 8 个文件、17 个测试：新增层级图投影、中文标题缺失回退和独立笔记自动保存覆盖。
+- 图谱选择只更新检查器，不再触发居中动画；空白点击取消选择，空白拖动保留视口，显式居中只作用于当前层。
+- 项目、模块、文献和文献元数据伪子层使用同一项目图投影；伪子层元数据节点不写入数据库。
+- TypeScript strict、Vite 生产构建、Rust fmt、严格 Clippy 和全部测试均通过。
+- `pnpm tauri build` 生成 15,090,176 byte 的 0.2.0 release EXE 和 5,128,858 byte 的 current-user NSIS 安装包。
+- release EXE 在无定位文件的隔离便携目录中启动，1 秒内出现标题为“LiteratureMind · 本地科研工作区”的可响应窗口；启动前后未生成定位文件，确认仍等待用户明确选择数据目录。
