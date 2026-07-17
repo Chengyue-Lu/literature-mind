@@ -4,10 +4,12 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct AppPreferences {
     pub title_language: String,
+    pub motion_level: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateAppPreferencesInput {
     pub title_language: String,
+    pub motion_level: String,
 }

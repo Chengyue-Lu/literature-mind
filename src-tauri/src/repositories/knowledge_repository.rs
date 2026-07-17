@@ -442,6 +442,7 @@ pub fn list_standalone_notes(connection: &Connection) -> Result<Vec<StandaloneNo
             project_id: row.get(3)?,
             module_id: row.get(4)?,
             links: Vec::new(),
+            positions: Vec::new(),
             sort_order: row.get(5)?,
             created_at: row.get(6)?,
             updated_at: row.get(7)?,
@@ -450,8 +451,47 @@ pub fn list_standalone_notes(connection: &Connection) -> Result<Vec<StandaloneNo
     let mut notes = rows.collect::<Result<Vec<_>, _>>()?;
     for note in &mut notes {
         note.links = list_standalone_note_links(connection, &note.id)?;
+        note.positions = list_standalone_note_positions(connection, &note.id)?;
     }
     Ok(notes)
+}
+
+pub fn list_standalone_note_positions(
+    connection: &Connection,
+    note_id: &str,
+) -> Result<Vec<crate::models::knowledge::StandaloneNotePosition>, AppError> {
+    let mut statement = connection.prepare(
+        "SELECT note_id, layer_key, x, y, updated_at
+         FROM standalone_note_positions WHERE note_id = ?1 ORDER BY layer_key",
+    )?;
+    let rows = statement.query_map(params![note_id], |row| {
+        Ok(crate::models::knowledge::StandaloneNotePosition {
+            note_id: row.get(0)?,
+            layer_key: row.get(1)?,
+            x: row.get(2)?,
+            y: row.get(3)?,
+            updated_at: row.get(4)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn save_standalone_note_position(
+    connection: &Connection,
+    note_id: &str,
+    layer_key: &str,
+    x: f64,
+    y: f64,
+    now: &str,
+) -> Result<(), AppError> {
+    connection.execute(
+        "INSERT INTO standalone_note_positions(note_id, layer_key, x, y, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(note_id, layer_key) DO UPDATE SET
+           x = excluded.x, y = excluded.y, updated_at = excluded.updated_at",
+        params![note_id, layer_key, x, y, now],
+    )?;
+    Ok(())
 }
 
 pub fn list_standalone_note_links(

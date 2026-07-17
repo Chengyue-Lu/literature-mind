@@ -8,17 +8,19 @@ import type {
   NodePositionInput,
   ProjectGraph,
 } from "../../types/workspace";
-import { graphElements, nearestPaperTarget, type TitleLanguage } from "./graphModel";
+import { graphElements, nearestPaperTarget, type MotionLevel, type TitleLanguage } from "./graphModel";
 
 interface GraphCanvasProps {
   graph: ProjectGraph;
   levelKey: string;
   titleLanguage: TitleLanguage;
+  motionLevel: MotionLevel;
   selectedRefId: string | null;
   onSelect: (node: GraphNode) => void;
   onClearSelection: () => void;
   onActivateNode: (node: GraphNode) => void;
   onTitleLanguageChange: (language: TitleLanguage) => void;
+  onMotionLevelChange: (level: MotionLevel) => void;
   onAddZoteroPaper: () => void;
   onAddFromLibrary: () => void;
   onCreateStandaloneNote: (target?: GraphNode) => void;
@@ -43,7 +45,9 @@ type ContextMenuState =
   | { kind: "node"; node: GraphNode; x: number; y: number }
   | { kind: "canvas"; x: number; y: number };
 
-const cytoscapeStyle: cytoscape.StylesheetJson = [
+function cytoscapeStyle(motionLevel: MotionLevel): cytoscape.StylesheetJson {
+  const transitionDuration = motionLevel === "off" ? 0 : motionLevel === "subtle" ? 100 : 150;
+  return [
   {
     selector: "node",
     style: {
@@ -62,7 +66,7 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
       height: "data(nodeHeight)",
       "overlay-opacity": 0,
       "transition-property": "width height background-color background-opacity border-color border-width overlay-opacity overlay-padding opacity",
-      "transition-duration": 150,
+      "transition-duration": transitionDuration,
       "transition-timing-function": "ease-out",
     },
   },
@@ -229,7 +233,8 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
   { selector: 'edge[relationClass = "citation"]', style: { "line-color": "#7f9eb0", "target-arrow-color": "#7f9eb0" } },
   { selector: 'edge[relationClass = "project"]', style: { "line-color": "#ad9368", "target-arrow-color": "#ad9368" } },
   { selector: 'edge[relationType = "similar_to"], edge[relationType = "compares_with"]', style: { "target-arrow-shape": "none" } },
-];
+  ];
+}
 
 export function GraphCanvas(props: GraphCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -262,8 +267,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
     }
     const cy = cytoscape({
       container: containerRef.current,
-      elements: graphElements(graphRef.current, callbacksRef.current.titleLanguage),
-      style: cytoscapeStyle,
+      elements: graphElements(graphRef.current, callbacksRef.current.titleLanguage, callbacksRef.current.motionLevel),
+      style: cytoscapeStyle(callbacksRef.current.motionLevel),
       layout: { name: "preset", fit: false },
       zoom: graphRef.current.view.zoom,
       pan: {
@@ -399,9 +404,14 @@ export function GraphCanvas(props: GraphCanvasProps) {
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const floatNodes = () => {
-      if (reducedMotion || cy.destroyed() || cy.nodes().length > 48) return;
+      const motionLevel = callbacksRef.current.motionLevel;
+      if (reducedMotion || motionLevel === "off" || cy.destroyed() || cy.nodes().length > 48) return;
       const floating = cy.nodes('[nodeType = "project"], [nodeType = "module"], [nodeType = "standalone_note"]');
       floating.addClass("is-ambient");
+      if (motionLevel === "subtle") {
+        window.setTimeout(() => { if (!cy.destroyed()) floating.removeClass("is-ambient"); }, 900);
+        return;
+      }
       floating.forEach((node, index) => {
         if (node.grabbed()) return;
         const origin = node.position();
@@ -442,9 +452,10 @@ export function GraphCanvas(props: GraphCanvasProps) {
     suppressViewSaveRef.current = true;
     const levelChanged = lastLevelKeyRef.current !== props.levelKey;
     lastLevelKeyRef.current = props.levelKey;
+    cy.style(cytoscapeStyle(props.motionLevel));
     cy.batch(() => {
       cy.elements().remove();
-      cy.add(graphElements(props.graph, props.titleLanguage));
+      cy.add(graphElements(props.graph, props.titleLanguage, props.motionLevel));
       cy.zoom(props.graph.view.zoom);
       cy.pan({ x: props.graph.view.viewportX, y: props.graph.view.viewportY });
       const compact = props.graph.view.zoom < 0.58;
@@ -454,8 +465,11 @@ export function GraphCanvas(props: GraphCanvasProps) {
     });
     if (levelChanged) {
       const visible = cy.elements().filter((element) => element.visible());
-      if (visible.length) cy.fit(visible, 72);
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (visible.length) {
+        cy.fit(visible, 72);
+        cy.panBy({ x: 0, y: 54 });
+      }
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches || props.motionLevel === "off";
       const saveFittedView = () => {
         const pan = cy.pan();
         void callbacksRef.current.onSaveView({
@@ -470,14 +484,18 @@ export function GraphCanvas(props: GraphCanvasProps) {
         const targets = new Map(cy.nodes().map((node) => [node.id(), { ...node.position() }]));
         const center = cy.extent();
         const centerPoint = { x: (center.x1 + center.x2) / 2, y: (center.y1 + center.y2) / 2 };
+        const collapseFactor = props.motionLevel === "subtle" ? 0.93 : 0.86;
+        const nodeDuration = props.motionLevel === "subtle" ? 210 : 360;
+        const edgeDuration = props.motionLevel === "subtle" ? 250 : 440;
+        const transitionDuration = props.motionLevel === "subtle" ? 270 : 460;
         cy.nodes().forEach((node) => {
           const target = targets.get(node.id());
           if (!target) return;
           node.stop();
           node.style("opacity", 0);
           node.position({
-            x: centerPoint.x + (target.x - centerPoint.x) * 0.86,
-            y: centerPoint.y + (target.y - centerPoint.y) * 0.86,
+            x: centerPoint.x + (target.x - centerPoint.x) * collapseFactor,
+            y: centerPoint.y + (target.y - centerPoint.y) * collapseFactor,
           });
         });
         cy.edges().style("opacity", 0);
@@ -487,12 +505,12 @@ export function GraphCanvas(props: GraphCanvasProps) {
             const target = targets.get(node.id());
             if (target) node.animate(
               { position: target, style: { opacity: 1 } },
-              { duration: 360, easing: "ease-out-cubic", complete: () => node.removeStyle("opacity") },
+              { duration: nodeDuration, easing: "ease-out-cubic", complete: () => node.removeStyle("opacity") },
             );
           });
           cy.edges().animate(
             { style: { opacity: 0.72 } },
-            { duration: 440, easing: "ease-out-cubic", complete: () => cy.edges().removeStyle("opacity") },
+            { duration: edgeDuration, easing: "ease-out-cubic", complete: () => cy.edges().removeStyle("opacity") },
           );
         });
         if (transitionTimerRef.current !== null) window.clearTimeout(transitionTimerRef.current);
@@ -500,7 +518,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           setTransitioning(false);
           saveFittedView();
           transitionTimerRef.current = null;
-        }, 460);
+        }, transitionDuration);
       } else {
         saveFittedView();
       }
@@ -508,7 +526,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
     window.requestAnimationFrame(() => {
       suppressViewSaveRef.current = false;
     });
-  }, [props.graph, props.levelKey, props.titleLanguage]);
+  }, [props.graph, props.levelKey, props.motionLevel, props.titleLanguage]);
 
   useEffect(() => {
     const cy = cyRef.current;
@@ -568,6 +586,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
     const visible = cy.elements().filter((element) => element.visible());
     if (!visible.length) return;
     cy.fit(visible, 56);
+    cy.panBy({ x: 0, y: 54 });
     const pan = cy.pan();
     void props.onSaveView({
       ...props.graph.view,
@@ -581,62 +600,67 @@ export function GraphCanvas(props: GraphCanvasProps) {
     const cy = cyRef.current;
     if (!cy) return;
     const zoom = Math.min(3, Math.max(0.2, cy.zoom() + delta));
-    cy.animate({ zoom }, { duration: 130, easing: "ease-out-cubic" });
+    if (props.motionLevel === "off") cy.zoom(zoom);
+    else cy.animate({ zoom }, { duration: props.motionLevel === "subtle" ? 90 : 130, easing: "ease-out-cubic" });
   };
 
   return (
-    <section className={`graph-stage${transitioning ? " is-transitioning" : ""}`} aria-label="项目文献图谱">
+    <section className={`graph-stage motion-${props.motionLevel}${transitioning ? " is-transitioning" : ""}`} aria-label="项目文献图谱">
       <div className="graph-transition-sheen" aria-hidden="true" />
       <div className="graph-controls">
         <button type="button" title="缩小" onClick={() => adjustZoom(-0.14)}>−</button>
         <span>{Math.round(renderedZoom * 100)}%</span>
         <button type="button" title="放大" onClick={() => adjustZoom(0.14)}>+</button>
         <button type="button" onClick={centerVisible}>居中</button>
-        <button type="button" disabled={props.externalExpanded} title={props.externalExpanded ? "关闭外部关联后可整理" : undefined} onClick={() => void autoArrange()}>一次性整理</button>
-        <button type="button" disabled={!undoPositions} onClick={() => void undoArrange()}>撤销整理</button>
-        <button
-          type="button"
-          className={connectionMode ? "is-active" : ""}
-          title="开启后，将一个文献节点拖到另一个文献节点附近"
-          onClick={() => setConnectionMode((current) => !current)}
-        >
-          {connectionMode ? "连线模式：拖动文献" : "拖线创建关系"}
-        </button>
-        <label className="graph-filter">
-          <input type="checkbox" checked={pdfOnly} onChange={(event) => setPdfOnly(event.target.checked)} />
-          仅 PDF
-        </label>
-        <label className="graph-filter title-language-filter">
-          标题
-          <select value={props.titleLanguage} onChange={(event) => props.onTitleLanguageChange(event.target.value as TitleLanguage)}>
-            <option value="english">英文</option>
-            <option value="chinese">中文译名</option>
-          </select>
-        </label>
-        <label className="graph-filter">
-          <input type="checkbox" checked={showHidden} onChange={(event) => setShowHidden(event.target.checked)} />
-          显示隐藏
-        </label>
-        <label className="graph-filter">
-          <input
-            type="checkbox"
-            checked={props.graph.view.showMembershipEdges}
-            onChange={(event) => void setViewport({ showMembershipEdges: event.target.checked })}
-          />
-          成员边
-        </label>
-        <label className="graph-filter">
-          <input
-            type="checkbox"
-            checked={props.graph.view.showRelationLabels}
-            onChange={(event) => void setViewport({ showRelationLabels: event.target.checked })}
-          />
-          关系标签
-        </label>
-        <label className="graph-filter">
-          <input type="checkbox" checked={props.externalExpanded} onChange={(event) => void props.onToggleExternal(event.target.checked)} />
-          外部关联
-        </label>
+        <details className="graph-more">
+          <summary>更多</summary>
+          <div className="graph-more-panel">
+            <div className="graph-more-actions">
+              <button type="button" disabled={props.externalExpanded} title={props.externalExpanded ? "关闭外部关联后可整理" : undefined} onClick={() => void autoArrange()}>一次性整理</button>
+              <button type="button" disabled={!undoPositions} onClick={() => void undoArrange()}>撤销整理</button>
+              <button
+                type="button"
+                className={connectionMode ? "is-active" : ""}
+                title="开启后，将一个文献节点拖到另一个文献节点附近"
+                onClick={() => setConnectionMode((current) => !current)}
+              >
+                {connectionMode ? "连线模式：拖动文献" : "拖线创建关系"}
+              </button>
+            </div>
+            <label className="graph-filter">
+              <span>仅显示 PDF 文献</span>
+              <input type="checkbox" checked={pdfOnly} onChange={(event) => setPdfOnly(event.target.checked)} />
+            </label>
+            <label className="graph-filter title-language-filter">
+              <span>标题语言</span>
+              <select value={props.titleLanguage} onChange={(event) => props.onTitleLanguageChange(event.target.value as TitleLanguage)}>
+                <option value="english">英文</option>
+                <option value="chinese">中文译名</option>
+              </select>
+            </label>
+            <label className="graph-filter title-language-filter">
+              <span>动效级别</span>
+              <select value={props.motionLevel} onChange={(event) => props.onMotionLevelChange(event.target.value as MotionLevel)}>
+                <option value="off">关闭</option>
+                <option value="subtle">轻微</option>
+                <option value="full">完整</option>
+              </select>
+            </label>
+            <label className="graph-filter"><span>显示隐藏节点</span><input type="checkbox" checked={showHidden} onChange={(event) => setShowHidden(event.target.checked)} /></label>
+            <label className="graph-filter">
+              <span>显示成员边</span>
+              <input type="checkbox" checked={props.graph.view.showMembershipEdges} onChange={(event) => void setViewport({ showMembershipEdges: event.target.checked })} />
+            </label>
+            <label className="graph-filter">
+              <span>显示关系标签</span>
+              <input type="checkbox" checked={props.graph.view.showRelationLabels} onChange={(event) => void setViewport({ showRelationLabels: event.target.checked })} />
+            </label>
+            <label className="graph-filter">
+              <span>显示外部关联</span>
+              <input type="checkbox" checked={props.externalExpanded} onChange={(event) => void props.onToggleExternal(event.target.checked)} />
+            </label>
+          </div>
+        </details>
       </div>
       <div
         className="cytoscape-viewport"

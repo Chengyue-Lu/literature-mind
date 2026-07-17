@@ -12,7 +12,7 @@ test("paper focus lays out conclusions and linked notes while keeping empty sect
   };
   const linked: StandaloneNote = {
     id: "note-1", title: "跨论文比较", contentMd: "连接内容", projectId: "project-1", moduleId: null,
-    links: [], sortOrder: 0, createdAt: "2026-07-18T00:00:00Z", updatedAt: "2026-07-18T00:00:00Z",
+    links: [], positions: [], sortOrder: 0, createdAt: "2026-07-18T00:00:00Z", updatedAt: "2026-07-18T00:00:00Z",
   };
   render(<PaperFocusView
     title="论文中文标题"

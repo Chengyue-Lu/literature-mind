@@ -11,8 +11,8 @@ export function getAppPreferences(): Promise<AppPreferences> {
   return invoke<AppPreferences>("get_app_preferences");
 }
 
-export function updateAppPreferences(titleLanguage: AppPreferences["titleLanguage"]): Promise<AppPreferences> {
-  return invoke<AppPreferences>("update_app_preferences", { input: { titleLanguage } });
+export function updateAppPreferences(preferences: AppPreferences): Promise<AppPreferences> {
+  return invoke<AppPreferences>("update_app_preferences", { input: preferences });
 }
 
 export async function chooseAndInitializeDataRoot(): Promise<AppStatus | null> {

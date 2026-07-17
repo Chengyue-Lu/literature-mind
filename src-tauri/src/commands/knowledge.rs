@@ -2,7 +2,7 @@ use tauri::State;
 
 use crate::models::knowledge::{
     KnowledgeEntry, KnowledgeEntryInput, Note, NoteInput, PaperInfo, PaperProjectMembership,
-    StandaloneNote, StandaloneNoteInput, UpdatePaperProjectInput,
+    StandaloneNote, StandaloneNoteInput, StandaloneNotePositionInput, UpdatePaperProjectInput,
 };
 use crate::services::knowledge_service;
 use crate::state::{AppRuntime, AppState};
@@ -213,6 +213,21 @@ pub fn delete_standalone_note(id: String, state: State<'_, AppState>) -> Result<
     write(&state, |runtime| {
         let paths = runtime.paths.clone();
         knowledge_service::delete_standalone_note(&mut runtime.database.connection, &paths, id)
+    })
+}
+
+#[tauri::command]
+pub fn save_standalone_note_position(
+    input: StandaloneNotePositionInput,
+    state: State<'_, AppState>,
+) -> Result<StandaloneNote, String> {
+    write(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        knowledge_service::save_standalone_note_position(
+            &mut runtime.database.connection,
+            &paths,
+            input,
+        )
     })
 }
 

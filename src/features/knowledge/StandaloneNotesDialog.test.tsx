@@ -11,6 +11,7 @@ vi.mock("./knowledgeApi", () => ({
     createStandaloneNote: vi.fn(),
     updateStandaloneNote: vi.fn(),
     deleteStandaloneNote: vi.fn(),
+    saveStandaloneNotePosition: vi.fn(),
   },
 }));
 
@@ -21,6 +22,7 @@ const note: StandaloneNote = {
   projectId: null,
   moduleId: null,
   links: [],
+  positions: [],
   sortOrder: 0,
   createdAt: "2026-07-16T00:00:00Z",
   updatedAt: "2026-07-16T00:00:00Z",
@@ -58,4 +60,29 @@ test("standalone note edits autosave after 600 ms", async () => {
       links: [],
     },
   );
+});
+
+test("connection targets can be searched and filtered by type", async () => {
+  render(<StandaloneNotesDialog
+    projects={[]}
+    modules={[]}
+    availableTargets={[
+      { targetType: "paper", targetRefId: "paper-1", label: "Graph Neural Networks", groupLabel: "文献" },
+      { targetType: "module", targetRefId: "module-1", label: "实验设计", groupLabel: "模块" },
+    ]}
+    onChanged={vi.fn()}
+    onClose={vi.fn()}
+  />);
+  await screen.findByDisplayValue("初始内容");
+  expect(screen.getByText("Graph Neural Networks")).toBeInTheDocument();
+  expect(screen.getByText("实验设计")).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText("搜索连接目标"), { target: { value: "graph" } });
+  expect(screen.getByText("Graph Neural Networks")).toBeInTheDocument();
+  expect(screen.queryByText("实验设计")).not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText("搜索连接目标"), { target: { value: "" } });
+  fireEvent.change(screen.getByLabelText("连接目标类型"), { target: { value: "module" } });
+  expect(screen.queryByText("Graph Neural Networks")).not.toBeInTheDocument();
+  expect(screen.getByText("实验设计")).toBeInTheDocument();
 });

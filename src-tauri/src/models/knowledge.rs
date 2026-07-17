@@ -117,9 +117,29 @@ pub struct StandaloneNote {
     pub project_id: Option<String>,
     pub module_id: Option<String>,
     pub links: Vec<StandaloneNoteLink>,
+    pub positions: Vec<StandaloneNotePosition>,
     pub sort_order: i64,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandaloneNotePosition {
+    pub note_id: String,
+    pub layer_key: String,
+    pub x: f64,
+    pub y: f64,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandaloneNotePositionInput {
+    pub note_id: String,
+    pub layer_key: String,
+    pub x: f64,
+    pub y: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]

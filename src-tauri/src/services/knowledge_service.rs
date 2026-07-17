@@ -8,7 +8,7 @@ use crate::db::{now_utc, prepare_write};
 use crate::error::AppError;
 use crate::models::knowledge::{
     KnowledgeEntry, KnowledgeEntryInput, Note, NoteInput, PaperInfo, PaperProjectMembership,
-    StandaloneNote, StandaloneNoteInput, UpdatePaperProjectInput,
+    StandaloneNote, StandaloneNoteInput, StandaloneNotePositionInput, UpdatePaperProjectInput,
 };
 use crate::repositories::knowledge_repository as repository;
 use crate::repositories::workspace_repository;
@@ -336,6 +336,59 @@ pub fn delete_standalone_note(
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     repository::delete_standalone_note(&transaction, &id)?;
     transaction.commit()?;
+    Ok(())
+}
+
+pub fn save_standalone_note_position(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    input: StandaloneNotePositionInput,
+) -> Result<StandaloneNote, AppError> {
+    find_standalone_note(connection, &input.note_id)?;
+    validate_standalone_layer_key(connection, &input.layer_key)?;
+    if !input.x.is_finite()
+        || !input.y.is_finite()
+        || input.x.abs() > 10_000_000.0
+        || input.y.abs() > 10_000_000.0
+    {
+        return Err(AppError::Validation("独立笔记坐标无效".to_string()));
+    }
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::save_standalone_note_position(
+        &transaction,
+        &input.note_id,
+        &input.layer_key,
+        input.x,
+        input.y,
+        &now_utc(),
+    )?;
+    transaction.commit()?;
+    find_standalone_note(connection, &input.note_id)
+}
+
+fn validate_standalone_layer_key(connection: &Connection, layer_key: &str) -> Result<(), AppError> {
+    if layer_key == "universe" {
+        return Ok(());
+    }
+    let (table, id) = if let Some(id) = layer_key.strip_prefix("project:") {
+        ("projects", id)
+    } else if let Some(id) = layer_key.strip_prefix("module:") {
+        ("modules", id)
+    } else {
+        return Err(AppError::Validation("未知的独立笔记层级".to_string()));
+    };
+    if id.is_empty() {
+        return Err(AppError::Validation("独立笔记层级缺少目标".to_string()));
+    }
+    let exists: bool = connection.query_row(
+        &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id = ?1)"),
+        rusqlite::params![id],
+        |row| row.get(0),
+    )?;
+    if !exists {
+        return Err(AppError::Validation("独立笔记层级目标不存在".to_string()));
+    }
     Ok(())
 }
 

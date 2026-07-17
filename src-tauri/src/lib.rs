@@ -63,6 +63,7 @@ pub fn run() {
             commands::knowledge::create_standalone_note,
             commands::knowledge::update_standalone_note,
             commands::knowledge::delete_standalone_note,
+            commands::knowledge::save_standalone_note_position,
             commands::library::search_zotero,
             commands::library::import_zotero_paper,
             commands::library::list_paper_attachments,

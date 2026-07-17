@@ -9,6 +9,7 @@ export interface AppStatus {
 
 export interface AppPreferences {
   titleLanguage: "english" | "chinese";
+  motionLevel: "off" | "subtle" | "full";
 }
 
 export interface BackupInfo {

@@ -5,6 +5,7 @@ import type { GraphEdge, GraphNode, Project, ProjectGraph } from "../../types/wo
 
 export type WorkspaceLevel = "universe" | "project" | "module" | "paper";
 export type TitleLanguage = "english" | "chinese";
+export type MotionLevel = "off" | "subtle" | "full";
 
 export const UNASSIGNED_MODULE_ID = "__unassigned__";
 
@@ -260,6 +261,13 @@ export function addStandaloneNotesToGraph(
   projectId: string | null,
   moduleId: string | null,
 ): ProjectGraph {
+  const layerKey = level === "universe"
+    ? "universe"
+    : level === "project" && projectId
+      ? `project:${projectId}`
+      : level === "module" && moduleId
+        ? `module:${moduleId}`
+        : null;
   const baseVisibleIds = new Set(graph.nodes.map((node) => node.refId));
   const scoped = notes.filter((note) => {
     const linksVisibleBlock = note.links.some((link) => baseVisibleIds.has(link.targetRefId));
@@ -272,16 +280,18 @@ export function addStandaloneNotesToGraph(
 
   const right = Math.max(0, ...graph.nodes.map((node) => node.x));
   const top = Math.min(0, ...graph.nodes.map((node) => node.y));
-  const noteNodes = scoped.map<GraphNode>((note, index) => ({
+  const noteNodes = scoped.map<GraphNode>((note, index) => {
+    const savedPosition = layerKey ? note.positions.find((position) => position.layerKey === layerKey) : undefined;
+    return ({
     nodeType: "standalone_note",
     refId: note.id,
     label: `独立笔记\n${note.title}`,
     title: note.title,
     translatedTitle: "",
     parentRefId: note.moduleId ?? note.projectId,
-    x: right + 230 + (index % 2) * 185,
-    y: top + 30 + Math.floor(index / 2) * 94,
-    pinned: true,
+    x: savedPosition?.x ?? right + 230 + (index % 2) * 185,
+    y: savedPosition?.y ?? top + 30 + Math.floor(index / 2) * 94,
+    pinned: false,
     collapsed: false,
     hidden: false,
     importance: null,
@@ -291,7 +301,8 @@ export function addStandaloneNotesToGraph(
     sourceState: null,
     hasPdf: false,
     inMultipleProjects: false,
-  }));
+  });
+  });
   const visibleIds = new Set([...graph.nodes.map((node) => node.refId), ...noteNodes.map((node) => node.refId)]);
   const edges = scoped.flatMap<GraphEdge>((note) => note.links
     .filter((link) => visibleIds.has(link.targetRefId))
@@ -308,7 +319,11 @@ export function addStandaloneNotesToGraph(
   return { ...graph, nodes: [...graph.nodes, ...noteNodes], edges: [...graph.edges, ...edges] };
 }
 
-export function graphElements(graph: ProjectGraph, titleLanguage: TitleLanguage = "english"): cytoscape.ElementDefinition[] {
+export function graphElements(
+  graph: ProjectGraph,
+  titleLanguage: TitleLanguage = "english",
+  motionLevel: MotionLevel = "subtle",
+): cytoscape.ElementDefinition[] {
   const nodes: cytoscape.ElementDefinition[] = graph.nodes.map((node) => {
     const flags = node.nodeType === "paper"
       ? [node.hasPdf ? "PDF" : "", node.inMultipleProjects ? "MULTI" : "", node.sourceState && node.sourceState !== "available" ? "⚠" : ""].filter(Boolean).join(" · ")
@@ -322,6 +337,7 @@ export function graphElements(graph: ProjectGraph, titleLanguage: TitleLanguage 
           : node.nodeType === "knowledge" ? { width: node.refId.startsWith("paper-fact:") ? 174 : 148, height: 48 }
             : node.nodeType === "standalone_note" ? { width: 174, height: 62 }
               : { width: 96, height: 96 };
+    const hoverScale = motionLevel === "off" ? 1 : motionLevel === "subtle" ? 1.025 : 1.055;
     return ({
     group: "nodes",
     data: {
@@ -334,8 +350,8 @@ export function graphElements(graph: ProjectGraph, titleLanguage: TitleLanguage 
       compactLabel: flags ? `${compact}\n${flags}` : compact,
       nodeWidth: dimensions.width,
       nodeHeight: dimensions.height,
-      hoverWidth: Math.round(dimensions.width * 1.055),
-      hoverHeight: Math.round(dimensions.height * 1.055),
+      hoverWidth: Math.round(dimensions.width * hoverScale),
+      hoverHeight: Math.round(dimensions.height * hoverScale),
       borderWidth: node.nodeType === "paper" ? 1 + (node.readingLevel ?? 0) : 1,
       color: nodeColor(node),
       hasPdf: node.hasPdf ? 1 : 0,

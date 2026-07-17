@@ -39,4 +39,6 @@ export const knowledgeApi = {
   updateStandaloneNote: (id: string, input: StandaloneNoteInput) =>
     invoke<StandaloneNote>("update_standalone_note", { id, input }),
   deleteStandaloneNote: (id: string) => invoke<void>("delete_standalone_note", { id }),
+  saveStandaloneNotePosition: (noteId: string, layerKey: string, x: number, y: number) =>
+    invoke<StandaloneNote>("save_standalone_note_position", { input: { noteId, layerKey, x, y } }),
 };

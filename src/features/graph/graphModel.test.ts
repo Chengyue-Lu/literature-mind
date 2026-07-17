@@ -163,11 +163,28 @@ test("hierarchy projection keeps each level bounded", () => {
     [{
       id: "standalone", title: "模块研究计划", contentMd: "", projectId: "project", moduleId: "module",
       links: [{ id: "link", noteId: "standalone", targetType: "paper", targetRefId: "paper", label: "待验证", createdAt: "", updatedAt: "" }],
+      positions: [{ noteId: "standalone", layerKey: "module:module", x: 612, y: 318, updatedAt: "" }],
       sortOrder: 0, createdAt: "", updatedAt: "",
     }],
     "project",
     "module",
   );
   expect(withNote.nodes.map((node) => node.nodeType)).toContain("standalone_note");
+  expect(withNote.nodes.find((node) => node.refId === "standalone")).toMatchObject({ x: 612, y: 318, pinned: false });
   expect(withNote.edges.find((edge) => edge.edgeType === "note_link")?.targetRefId).toBe("paper");
+});
+
+test("motion preference scales hover without changing base node dimensions", () => {
+  const graph: ProjectGraph = {
+    projectId: "project",
+    view: { viewportX: 0, viewportY: 0, zoom: 1, showMembershipEdges: true, showRelationLabels: false },
+    nodes: [{ nodeType: "module", refId: "module", label: "Module", title: "Module", translatedTitle: "", parentRefId: "project", x: 0, y: 0, pinned: false, collapsed: false, hidden: false, importance: null, readingLevel: null, colorKeys: [], moduleIds: [], sourceState: null, hasPdf: false, inMultipleProjects: false }],
+    edges: [],
+  };
+  const off = graphElements(graph, "english", "off")[0].data as Record<string, number>;
+  const subtle = graphElements(graph, "english", "subtle")[0].data as Record<string, number>;
+  const full = graphElements(graph, "english", "full")[0].data as Record<string, number>;
+  expect(off.hoverWidth).toBe(off.nodeWidth);
+  expect(subtle.hoverWidth).toBeGreaterThan(off.hoverWidth);
+  expect(full.hoverWidth).toBeGreaterThan(subtle.hoverWidth);
 });

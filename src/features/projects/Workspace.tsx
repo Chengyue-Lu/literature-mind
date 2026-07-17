@@ -26,6 +26,7 @@ import {
   projectUniverseGraph,
   UNASSIGNED_MODULE_ID,
   type PaperFocusFact,
+  type MotionLevel,
   type TitleLanguage,
   type WorkspaceLevel,
 } from "../graph/graphModel";
@@ -104,6 +105,7 @@ export function Workspace({
   const [standaloneNotes, setStandaloneNotes] = useState<StandaloneNote[]>([]);
   const [standaloneScopeModules, setStandaloneScopeModules] = useState<ResearchModule[]>([]);
   const [titleLanguage, setTitleLanguage] = useState<TitleLanguage>("english");
+  const [motionLevel, setMotionLevel] = useState<MotionLevel>("subtle");
   const [selection, setSelection] = useState<Selection | null>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -294,7 +296,10 @@ export function Workspace({
 
   useEffect(() => {
     void getAppPreferences()
-      .then((preferences) => setTitleLanguage(preferences.titleLanguage))
+      .then((preferences) => {
+        setTitleLanguage(preferences.titleLanguage);
+        setMotionLevel(preferences.motionLevel);
+      })
       .catch((reason) => setError(String(reason)));
   }, []);
 
@@ -783,7 +788,7 @@ export function Workspace({
           </div>
         </aside>
 
-        <section className="workspace-canvas">
+        <section className={`workspace-canvas motion-${motionLevel}`}>
           {error ? <div className="workspace-error">{error}</div> : null}
           {displayGraph ? (
             <>
@@ -822,14 +827,27 @@ export function Workspace({
               graph={displayGraph}
               levelKey={`${viewLevel}:${currentProjectId ?? "none"}:${activeModuleId ?? "none"}:${activePaperId ?? "none"}`}
               titleLanguage={titleLanguage}
+              motionLevel={motionLevel}
               selectedRefId={selection?.id ?? null}
               onSelect={selectGraphNode}
               onClearSelection={clearGraphSelection}
               onActivateNode={activateGraphNode}
               onTitleLanguageChange={(language) => {
                 setTitleLanguage(language);
-                void updateAppPreferences(language)
-                  .then((preferences) => setTitleLanguage(preferences.titleLanguage))
+                void updateAppPreferences({ titleLanguage: language, motionLevel })
+                  .then((preferences) => {
+                    setTitleLanguage(preferences.titleLanguage);
+                    setMotionLevel(preferences.motionLevel);
+                  })
+                  .catch((reason) => setError(String(reason)));
+              }}
+              onMotionLevelChange={(level) => {
+                setMotionLevel(level);
+                void updateAppPreferences({ titleLanguage, motionLevel: level })
+                  .then((preferences) => {
+                    setTitleLanguage(preferences.titleLanguage);
+                    setMotionLevel(preferences.motionLevel);
+                  })
                   .catch((reason) => setError(String(reason)));
               }}
               onAddZoteroPaper={() => { setSelectedCollection(null); setSearchOpen(true); }}
@@ -838,6 +856,29 @@ export function Workspace({
               onOpenStandaloneNote={(id) => openStandaloneNotes(id)}
               canAddPaper={Boolean(currentProject && currentProject.status !== "archived")}
               onSavePosition={async (position) => {
+                if (position.nodeType === "standalone_note") {
+                  const layerKey = viewLevel === "universe"
+                    ? "universe"
+                    : viewLevel === "project" && currentProjectId
+                      ? `project:${currentProjectId}`
+                      : viewLevel === "module" && activeModuleId
+                        ? `module:${activeModuleId}`
+                        : null;
+                  if (!layerKey) return displayGraph;
+                  try {
+                    const saved = await knowledgeApi.saveStandaloneNotePosition(position.refId, layerKey, position.x, position.y);
+                    setStandaloneNotes((current) => current.map((note) => note.id === saved.id ? saved : note));
+                    return {
+                      ...displayGraph,
+                      nodes: displayGraph.nodes.map((node) => node.refId === position.refId
+                        ? { ...node, x: position.x, y: position.y }
+                        : node),
+                    };
+                  } catch (reason) {
+                    setError(String(reason));
+                    return displayGraph;
+                  }
+                }
                 if (!graph || position.refId.startsWith("paper-fact:") || position.refId === UNASSIGNED_MODULE_ID || viewLevel === "universe") return displayGraph;
                 try {
                   const saved = await workspaceApi.saveNodePositions(graph.projectId, [

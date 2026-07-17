@@ -7,14 +7,14 @@ use crate::data_root::DataPaths;
 use crate::db::{initialize_database, DatabaseRuntime};
 use crate::models::knowledge::{
     KnowledgeEntryInput, NoteInput, StandaloneNoteInput, StandaloneNoteLinkInput,
-    UpdatePaperProjectInput,
+    StandaloneNotePositionInput, UpdatePaperProjectInput,
 };
 
 use super::knowledge_service::{
     create_knowledge_entry, create_note, create_standalone_note, delete_note,
     delete_standalone_note, get_paper_info, list_knowledge_entries, list_notes,
     list_paper_projects, list_standalone_notes, promote_knowledge_entry, reorder_knowledge_entries,
-    update_note, update_paper_project, update_standalone_note,
+    save_standalone_note_position, update_note, update_paper_project, update_standalone_note,
 };
 use super::workspace_service::{create_module, create_project, get_project_graph, ModuleInput};
 
@@ -325,6 +325,18 @@ fn standalone_notes_persist_autosave_and_search_index_updates() {
     assert!(saved.content_md.contains("自动保存"));
     assert_eq!(saved.project_id.as_deref(), Some(project_id.as_str()));
     assert_eq!(saved.links.len(), 1);
+    let positioned = save_standalone_note_position(
+        &mut database.connection,
+        &paths,
+        StandaloneNotePositionInput {
+            note_id: note.id.clone(),
+            layer_key: format!("project:{project_id}"),
+            x: 412.5,
+            y: -96.25,
+        },
+    )
+    .expect("standalone note position should save");
+    assert_eq!(positioned.positions.len(), 1);
     let indexed: bool = database
         .connection
         .query_row(
@@ -338,11 +350,16 @@ fn standalone_notes_persist_autosave_and_search_index_updates() {
     assert!(indexed);
     drop(database);
     let mut reopened = initialize_database(&paths).expect("database should reopen");
+    let reloaded =
+        list_standalone_notes(&reopened.connection).expect("standalone notes should reload");
+    assert_eq!(reloaded.len(), 1);
     assert_eq!(
-        list_standalone_notes(&reopened.connection)
-            .expect("standalone notes should reload")
-            .len(),
-        1
+        reloaded[0].positions[0].layer_key,
+        format!("project:{project_id}")
+    );
+    assert_eq!(
+        (reloaded[0].positions[0].x, reloaded[0].positions[0].y),
+        (412.5, -96.25)
     );
     reopened
         .connection

@@ -58,6 +58,8 @@ export function StandaloneNotesDialog({
   const [projectId, setProjectId] = useState<string | null>(null);
   const [moduleId, setModuleId] = useState<string | null>(null);
   const [links, setLinks] = useState<StandaloneNoteLinkInput[]>([]);
+  const [targetQuery, setTargetQuery] = useState("");
+  const [targetType, setTargetType] = useState<"all" | StandaloneNoteTarget["targetType"]>("all");
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState("已保存");
   const [error, setError] = useState("");
@@ -186,6 +188,15 @@ export function StandaloneNotesDialog({
     return targets.filter((target) => target.targetType !== "standalone_note" || target.targetRefId !== selectedId);
   }, [availableTargets, links, selectedId]);
 
+  const filteredTargets = useMemo(() => {
+    const query = targetQuery.trim().toLocaleLowerCase();
+    return resolvedTargets.filter((target) => {
+      if (targetType !== "all" && target.targetType !== targetType) return false;
+      if (!query) return true;
+      return `${target.label} ${target.groupLabel}`.toLocaleLowerCase().includes(query);
+    });
+  }, [resolvedTargets, targetQuery, targetType]);
+
   const scopeLabel = (note: StandaloneNote) => {
     if (note.moduleId) return modules.find((module) => module.id === note.moduleId)?.name ?? "模块笔记";
     if (note.projectId) return projects.find((project) => project.id === note.projectId)?.name ?? "项目笔记";
@@ -250,8 +261,30 @@ export function StandaloneNotesDialog({
                 </div>
                 <section className="standalone-links-editor">
                   <div><strong>连接到工作区块</strong><span>连接可选；归属关系不会自动画线。</span></div>
+                  <div className="standalone-target-toolbar">
+                    <input
+                      aria-label="搜索连接目标"
+                      type="search"
+                      value={targetQuery}
+                      placeholder="搜索名称或分组"
+                      onChange={(event) => setTargetQuery(event.target.value)}
+                    />
+                    <select
+                      aria-label="连接目标类型"
+                      value={targetType}
+                      onChange={(event) => setTargetType(event.target.value as "all" | StandaloneNoteTarget["targetType"])}
+                    >
+                      <option value="all">全部类型</option>
+                      <option value="project">项目</option>
+                      <option value="module">模块</option>
+                      <option value="paper">文献</option>
+                      <option value="knowledge">关键条目</option>
+                      <option value="standalone_note">独立笔记</option>
+                    </select>
+                    <span>{filteredTargets.length} / {resolvedTargets.length}</span>
+                  </div>
                   <div className="standalone-target-list">
-                    {resolvedTargets.map((target) => {
+                    {filteredTargets.map((target) => {
                       const link = links.find((candidate) => candidate.targetType === target.targetType && candidate.targetRefId === target.targetRefId);
                       return <label key={`${target.targetType}:${target.targetRefId}`}>
                         <input type="checkbox" checked={Boolean(link)} onChange={(event) => toggleTarget(target, event.target.checked)} />
@@ -264,6 +297,7 @@ export function StandaloneNotesDialog({
                       </label>;
                     })}
                     {!resolvedTargets.length ? <p className="muted">当前层没有可连接的块；笔记仍可只保存归属关系。</p> : null}
+                    {resolvedTargets.length && !filteredTargets.length ? <p className="muted">没有符合当前搜索和类型条件的目标。</p> : null}
                   </div>
                 </section>
               </>

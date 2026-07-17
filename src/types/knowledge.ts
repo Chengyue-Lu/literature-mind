@@ -85,8 +85,17 @@ export interface StandaloneNote {
   projectId: string | null;
   moduleId: string | null;
   links: StandaloneNoteLink[];
+  positions: StandaloneNotePosition[];
   sortOrder: number;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface StandaloneNotePosition {
+  noteId: string;
+  layerKey: string;
+  x: number;
+  y: number;
   updatedAt: string;
 }
 
