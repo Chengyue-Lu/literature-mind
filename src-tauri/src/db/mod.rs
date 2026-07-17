@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::error::AppError;
 
-pub const LATEST_SCHEMA_VERSION: u32 = 4;
+pub const LATEST_SCHEMA_VERSION: u32 = 5;
 const MIGRATIONS: &[(u32, &str, &str)] = &[
     (
         1,
@@ -30,6 +30,11 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
         4,
         "standalone_notes",
         include_str!("../../migrations/0004_standalone_notes.sql"),
+    ),
+    (
+        5,
+        "scoped_standalone_notes",
+        include_str!("../../migrations/0005_scoped_standalone_notes.sql"),
     ),
 ];
 
@@ -214,7 +219,7 @@ mod tests {
     fn initializes_full_schema_pragmas_and_daily_backup() {
         let (selected, paths) = test_paths("schema");
         let runtime = initialize_database(&paths).expect("database should initialize");
-        assert_eq!(runtime.schema_version, 4);
+        assert_eq!(runtime.schema_version, 5);
         assert!(!runtime.instance_uuid.is_empty());
         let journal: String = runtime
             .connection
@@ -238,6 +243,7 @@ mod tests {
             "knowledge_entries",
             "notes",
             "standalone_notes",
+            "standalone_note_links",
             "paper_relations",
             "graph_nodes",
             "graph_views",
@@ -348,7 +354,7 @@ mod tests {
         drop(legacy);
 
         let runtime = initialize_database(&paths).expect("v2 migration should succeed");
-        assert_eq!(runtime.schema_version, 4);
+        assert_eq!(runtime.schema_version, 5);
         let details: (String, String) = runtime.connection.query_row(
             "SELECT evidence_location, custom_label FROM paper_relations WHERE id = 'relation-1'",
             [],
@@ -390,7 +396,7 @@ mod tests {
         drop(legacy);
 
         let runtime = initialize_database(&paths).expect("v3 migration should succeed");
-        assert_eq!(runtime.schema_version, 4);
+        assert_eq!(runtime.schema_version, 5);
         let indexed: bool = runtime
             .connection
             .query_row(

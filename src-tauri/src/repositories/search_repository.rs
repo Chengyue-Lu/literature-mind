@@ -60,8 +60,14 @@ pub fn search(
     }
     if let Some(module_id) = request.module_id.as_deref() {
         let parameter = bind(&mut values, Value::Text(module_id.to_string()));
+        let note_parameter = bind(&mut values, Value::Text(module_id.to_string()));
         where_parts.push(format!(
-            "EXISTS(SELECT 1 FROM project_paper_modules ppm WHERE ppm.module_id = {parameter} AND ppm.paper_id = sd.paper_id)"
+            "(EXISTS(SELECT 1 FROM project_paper_modules ppm
+                     WHERE ppm.module_id = {parameter} AND ppm.paper_id = sd.paper_id)
+              OR (sd.entity_type = 'standalone_note' AND EXISTS(
+                SELECT 1 FROM standalone_notes sn
+                WHERE sn.id = sd.entity_id AND sn.module_id = {note_parameter}
+              )))"
         ));
     }
     if let Some(level) = request.reading_level {
@@ -151,10 +157,12 @@ pub fn search(
                      WHEN instr(lower(sd.body), lower({matched_body_query})) > 0 THEN 'body'
                      ELSE 'keywords' END,
                 COALESCE((SELECT GROUP_CONCAT(pp.project_id) FROM project_papers pp
-                          WHERE pp.paper_id = sd.paper_id), ''),
-                CASE WHEN {current_project_empty} = '' THEN 0 ELSE EXISTS(
-                  SELECT 1 FROM project_papers pp
-                  WHERE pp.paper_id = sd.paper_id AND pp.project_id = {current_project_match}
+                          WHERE pp.paper_id = sd.paper_id), sd.project_id, ''),
+                CASE WHEN {current_project_empty} = '' THEN 0 ELSE (
+                  sd.project_id = {current_project_match} OR EXISTS(
+                    SELECT 1 FROM project_papers pp
+                    WHERE pp.paper_id = sd.paper_id AND pp.project_id = {current_project_match}
+                  )
                 ) END,
                 CASE WHEN lower(sd.title) = {exact_query} THEN -1000.0
                      WHEN lower(sd.title) LIKE {prefix_query} THEN -500.0
@@ -195,11 +203,13 @@ pub fn search(
 
 fn add_project_scope(parts: &mut Vec<String>, values: &mut Vec<Value>, project_id: &str) {
     let direct = bind(values, Value::Text(project_id.to_string()));
+    let scoped_note = bind(values, Value::Text(project_id.to_string()));
     let endpoint = bind(values, Value::Text(project_id.to_string()));
     let scope = bind(values, Value::Text(project_id.to_string()));
     parts.push(format!(
         "(EXISTS(SELECT 1 FROM project_papers pp
                   WHERE pp.project_id = {direct} AND pp.paper_id = sd.paper_id)
+          OR sd.project_id = {scoped_note}
           OR (sd.entity_type = 'relation' AND EXISTS(
             SELECT 1 FROM paper_relations r
             JOIN project_papers pp ON pp.project_id = {endpoint}
@@ -238,8 +248,9 @@ pub fn rebuild(connection: &Connection) -> Result<i64, AppError> {
          SELECT 'note', id, paper_id, title, content_md, note_type, updated_at FROM notes;
          INSERT INTO search_documents(entity_type, entity_id, paper_id, title, body, keywords, updated_at)
          SELECT 'zotero_note', id, paper_id, 'Zotero Note', plain_text, zotero_note_key, refreshed_at FROM zotero_notes;
-         INSERT INTO search_documents(entity_type, entity_id, paper_id, title, body, keywords, updated_at)
-         SELECT 'standalone_note', id, NULL, title, content_md, '独立笔记 standalone note', updated_at FROM standalone_notes;
+         INSERT INTO search_documents(entity_type, entity_id, paper_id, project_id, title, body, keywords, updated_at)
+         SELECT 'standalone_note', id, NULL, project_id, title, content_md,
+                '独立笔记 standalone note', updated_at FROM standalone_notes;
          INSERT INTO search_documents(entity_type, entity_id, paper_id, project_id, title, body, keywords, updated_at)
          SELECT 'relation', r.id, r.source_paper_id, r.scope_project_id,
                 source.title || ' ' || r.relation_type || ' ' || target.title,

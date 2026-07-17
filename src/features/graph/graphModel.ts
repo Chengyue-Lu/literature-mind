@@ -1,5 +1,6 @@
 import type cytoscape from "cytoscape";
 
+import type { StandaloneNote } from "../../types/knowledge";
 import type { GraphEdge, GraphNode, Project, ProjectGraph } from "../../types/workspace";
 
 export type WorkspaceLevel = "universe" | "project" | "module" | "paper";
@@ -252,6 +253,61 @@ export function graphForHierarchy(
   return { ...graph, nodes: [], edges: [], view: baseView };
 }
 
+export function addStandaloneNotesToGraph(
+  graph: ProjectGraph,
+  level: WorkspaceLevel,
+  notes: StandaloneNote[],
+  projectId: string | null,
+  moduleId: string | null,
+): ProjectGraph {
+  const baseVisibleIds = new Set(graph.nodes.map((node) => node.refId));
+  const scoped = notes.filter((note) => {
+    const linksVisibleBlock = note.links.some((link) => baseVisibleIds.has(link.targetRefId));
+    if (level === "universe") return (note.projectId === null && note.moduleId === null) || linksVisibleBlock;
+    if (level === "project") return note.projectId === projectId && (note.moduleId === null || linksVisibleBlock);
+    if (level === "module") return note.projectId === projectId && (note.moduleId === moduleId || linksVisibleBlock);
+    return false;
+  });
+  if (!scoped.length) return graph;
+
+  const right = Math.max(0, ...graph.nodes.map((node) => node.x));
+  const top = Math.min(0, ...graph.nodes.map((node) => node.y));
+  const noteNodes = scoped.map<GraphNode>((note, index) => ({
+    nodeType: "standalone_note",
+    refId: note.id,
+    label: `独立笔记\n${note.title}`,
+    title: note.title,
+    translatedTitle: "",
+    parentRefId: note.moduleId ?? note.projectId,
+    x: right + 230 + (index % 2) * 185,
+    y: top + 30 + Math.floor(index / 2) * 94,
+    pinned: true,
+    collapsed: false,
+    hidden: false,
+    importance: null,
+    readingLevel: null,
+    colorKeys: [],
+    moduleIds: note.moduleId ? [note.moduleId] : [],
+    sourceState: null,
+    hasPdf: false,
+    inMultipleProjects: false,
+  }));
+  const visibleIds = new Set([...graph.nodes.map((node) => node.refId), ...noteNodes.map((node) => node.refId)]);
+  const edges = scoped.flatMap<GraphEdge>((note) => note.links
+    .filter((link) => visibleIds.has(link.targetRefId))
+    .map((link) => ({
+      id: `note-link:${note.id}:${link.targetType}:${link.targetRefId}`,
+      sourceRefId: note.id,
+      targetRefId: link.targetRefId,
+      edgeType: "note_link",
+      label: link.label,
+      relationClass: "note",
+      relationType: "note_link",
+      scopeProjectId: note.projectId,
+    })));
+  return { ...graph, nodes: [...graph.nodes, ...noteNodes], edges: [...graph.edges, ...edges] };
+}
+
 export function graphElements(graph: ProjectGraph, titleLanguage: TitleLanguage = "english"): cytoscape.ElementDefinition[] {
   const nodes: cytoscape.ElementDefinition[] = graph.nodes.map((node) => {
     const flags = node.nodeType === "paper"
@@ -259,6 +315,13 @@ export function graphElements(graph: ProjectGraph, titleLanguage: TitleLanguage 
       : "";
     const label = paperDisplayLabel(node, titleLanguage);
     const compact = label.split("\n")[0] ?? label;
+    const dimensions = node.nodeType === "project"
+      ? graph.projectId === "__universe__" ? { width: 172, height: 172 } : { width: 214, height: 86 }
+      : node.nodeType === "module" ? { width: 154, height: 62 }
+        : node.nodeType === "paper" ? { width: 176 + (node.importance ?? 3) * 10, height: 70 + (node.importance ?? 3) * 5 }
+          : node.nodeType === "knowledge" ? { width: node.refId.startsWith("paper-fact:") ? 174 : 148, height: 48 }
+            : node.nodeType === "standalone_note" ? { width: 174, height: 62 }
+              : { width: 96, height: 96 };
     return ({
     group: "nodes",
     data: {
@@ -269,8 +332,10 @@ export function graphElements(graph: ProjectGraph, titleLanguage: TitleLanguage 
       displayLabel: flags ? `${label}\n${flags}` : label,
       fullLabel: flags ? `${label}\n${flags}` : label,
       compactLabel: flags ? `${compact}\n${flags}` : compact,
-      nodeWidth: node.nodeType === "paper" ? 160 + (node.importance ?? 3) * 12 : undefined,
-      nodeHeight: node.nodeType === "paper" ? 64 + (node.importance ?? 3) * 4 : undefined,
+      nodeWidth: dimensions.width,
+      nodeHeight: dimensions.height,
+      hoverWidth: Math.round(dimensions.width * 1.055),
+      hoverHeight: Math.round(dimensions.height * 1.055),
       borderWidth: node.nodeType === "paper" ? 1 + (node.readingLevel ?? 0) : 1,
       color: nodeColor(node),
       hasPdf: node.hasPdf ? 1 : 0,

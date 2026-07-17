@@ -2,7 +2,13 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import type { AppStatus, BackupInfo } from "../../types/app";
 import type { ImportedPaper } from "../../types/library";
-import type { PaperInfo } from "../../types/knowledge";
+import type {
+  KnowledgeEntry,
+  Note,
+  PaperInfo,
+  StandaloneNote,
+  StandaloneNoteTarget,
+} from "../../types/knowledge";
 import type { SearchResult } from "../../types/localSearch";
 import type { ZoteroCollectionItem } from "../../types/sync";
 import type { DetailTab } from "../knowledge/PaperDetailDialog";
@@ -13,7 +19,9 @@ import type {
   ResearchModule,
 } from "../../types/workspace";
 import { GraphCanvas } from "../graph/GraphCanvas";
+import { PaperFocusView } from "../graph/PaperFocusView";
 import {
+  addStandaloneNotesToGraph,
   graphForHierarchy,
   projectUniverseGraph,
   UNASSIGNED_MODULE_ID,
@@ -22,6 +30,7 @@ import {
   type WorkspaceLevel,
 } from "../graph/graphModel";
 import { knowledgeApi } from "../knowledge/knowledgeApi";
+import type { StandaloneNoteCreationPreset } from "../knowledge/StandaloneNotesDialog";
 import { ZoteroSearchDialog } from "../library/ZoteroSearchDialog";
 import { libraryApi } from "../library/libraryApi";
 import { syncApi } from "../library/syncApi";
@@ -61,7 +70,7 @@ const StandaloneNotesDialog = lazy(() =>
 );
 
 interface Selection {
-  type: "project" | "module" | "paper" | "knowledge" | "external_paper";
+  type: "project" | "module" | "paper" | "knowledge" | "standalone_note" | "external_paper";
   id: string;
 }
 
@@ -90,6 +99,10 @@ export function Workspace({
   const [activeModuleId, setActiveModuleId] = useState<string | null>(null);
   const [activePaperId, setActivePaperId] = useState<string | null>(null);
   const [paperFocusInfo, setPaperFocusInfo] = useState<PaperInfo | null>(null);
+  const [paperFocusEntries, setPaperFocusEntries] = useState<KnowledgeEntry[]>([]);
+  const [paperFocusNotes, setPaperFocusNotes] = useState<Note[]>([]);
+  const [standaloneNotes, setStandaloneNotes] = useState<StandaloneNote[]>([]);
+  const [standaloneScopeModules, setStandaloneScopeModules] = useState<ResearchModule[]>([]);
   const [titleLanguage, setTitleLanguage] = useState<TitleLanguage>("english");
   const [selection, setSelection] = useState<Selection | null>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
@@ -104,6 +117,7 @@ export function Workspace({
   const [detailTarget, setDetailTarget] = useState<PaperDetailTarget | null>(null);
   const [standaloneNotesOpen, setStandaloneNotesOpen] = useState(false);
   const [focusedStandaloneNoteId, setFocusedStandaloneNoteId] = useState<string | undefined>();
+  const [standaloneNotePreset, setStandaloneNotePreset] = useState<StandaloneNoteCreationPreset | undefined>();
   const [externalExpanded, setExternalExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -152,6 +166,12 @@ export function Workspace({
       : null,
     [graph, selection],
   );
+  const selectedStandaloneNote = useMemo(
+    () => selection?.type === "standalone_note"
+      ? standaloneNotes.find((note) => note.id === selection.id) ?? null
+      : null,
+    [selection, standaloneNotes],
+  );
   const paperFocusFacts = useMemo<PaperFocusFact[]>(() => {
     if (!paperFocusInfo) return [];
     return [
@@ -164,10 +184,52 @@ export function Workspace({
     ].filter((fact): fact is PaperFocusFact => Boolean(fact));
   }, [paperFocusInfo]);
   const displayGraph = useMemo(() => {
-    if (viewLevel === "universe") return projectUniverseGraph(projects);
-    if (!graph) return null;
-    return graphForHierarchy(graph, viewLevel, activeModuleId, activePaperId, paperFocusFacts);
-  }, [activeModuleId, activePaperId, graph, paperFocusFacts, projects, viewLevel]);
+    const hierarchical = viewLevel === "universe"
+      ? projectUniverseGraph(projects)
+      : graph
+        ? graphForHierarchy(graph, viewLevel, activeModuleId, activePaperId, paperFocusFacts)
+        : null;
+    return hierarchical
+      ? addStandaloneNotesToGraph(hierarchical, viewLevel, standaloneNotes, currentProjectId, activeModuleId)
+      : null;
+  }, [activeModuleId, activePaperId, currentProjectId, graph, paperFocusFacts, projects, standaloneNotes, viewLevel]);
+  const focusedPaperNode = useMemo(
+    () => activePaperId ? graph?.nodes.find((node) => node.nodeType === "paper" && node.refId === activePaperId) ?? null : null,
+    [activePaperId, graph],
+  );
+  const focusedPaperTitle = titleLanguage === "chinese" && focusedPaperNode?.translatedTitle.trim()
+    ? focusedPaperNode.translatedTitle.trim()
+    : focusedPaperNode?.title || paperFocusInfo?.title || "";
+  const linkedStandaloneNotes = useMemo(
+    () => activePaperId
+      ? standaloneNotes.filter((note) => note.links.some((link) => link.targetType === "paper" && link.targetRefId === activePaperId))
+      : [],
+    [activePaperId, standaloneNotes],
+  );
+  const standaloneTargets = useMemo<StandaloneNoteTarget[]>(() => {
+    const targets = new Map<string, StandaloneNoteTarget>();
+    for (const project of projects) {
+      const target = { targetType: "project" as const, targetRefId: project.id, label: project.name, groupLabel: "项目" };
+      targets.set(`project:${project.id}`, target);
+    }
+    for (const node of graph?.nodes ?? []) {
+      if (!(["project", "module", "paper", "knowledge"] as const).includes(node.nodeType as "project" | "module" | "paper" | "knowledge")) continue;
+      const targetType = node.nodeType as "project" | "module" | "paper" | "knowledge";
+      targets.set(`${targetType}:${node.refId}`, {
+        targetType,
+        targetRefId: node.refId,
+        label: node.title || node.label,
+        groupLabel: targetType === "module" ? "模块" : targetType === "paper" ? "论文" : targetType === "knowledge" ? "关键条目" : "项目",
+      });
+    }
+    for (const module of standaloneScopeModules) {
+      targets.set(`module:${module.id}`, { targetType: "module", targetRefId: module.id, label: module.name, groupLabel: "模块" });
+    }
+    for (const note of standaloneNotes) {
+      targets.set(`standalone_note:${note.id}`, { targetType: "standalone_note", targetRefId: note.id, label: note.title, groupLabel: "独立笔记" });
+    }
+    return [...targets.values()];
+  }, [graph, projects, standaloneNotes, standaloneScopeModules]);
   const visiblePaperCount = useMemo(
     () => displayGraph?.nodes.filter((node) => node.nodeType === "paper").length ?? 0,
     [displayGraph],
@@ -183,6 +245,10 @@ export function Workspace({
       }
       return loaded.find((project) => project.status === "active")?.id ?? loaded[0]?.id ?? null;
     });
+  }, []);
+
+  const refreshStandaloneNotes = useCallback(async () => {
+    setStandaloneNotes(await knowledgeApi.listStandaloneNotes());
   }, []);
 
   const refreshCurrentWorkspace = useCallback(async () => {
@@ -214,6 +280,17 @@ export function Workspace({
   useEffect(() => {
     void refreshProjects().catch((reason: unknown) => setError(String(reason)));
   }, [refreshProjects]);
+
+  useEffect(() => {
+    void refreshStandaloneNotes().catch((reason: unknown) => setError(String(reason)));
+  }, [refreshStandaloneNotes]);
+
+  useEffect(() => {
+    if (!standaloneNotesOpen) return;
+    void Promise.all(projects.map((project) => workspaceApi.listModules(project.id)))
+      .then((groups) => setStandaloneScopeModules(groups.flat()))
+      .catch((reason) => setError(String(reason)));
+  }, [projects, standaloneNotesOpen]);
 
   useEffect(() => {
     void getAppPreferences()
@@ -256,11 +333,22 @@ export function Workspace({
   useEffect(() => {
     if (viewLevel !== "paper" || !activePaperId) {
       setPaperFocusInfo(null);
+      setPaperFocusEntries([]);
+      setPaperFocusNotes([]);
       return;
     }
     let cancelled = false;
-    void knowledgeApi.getPaperInfo(activePaperId)
-      .then((info) => { if (!cancelled) setPaperFocusInfo(info); })
+    void Promise.all([
+      knowledgeApi.getPaperInfo(activePaperId),
+      knowledgeApi.listEntries(activePaperId),
+      knowledgeApi.listNotes(activePaperId),
+    ])
+      .then(([info, entries, notes]) => {
+        if (cancelled) return;
+        setPaperFocusInfo(info);
+        setPaperFocusEntries(entries);
+        setPaperFocusNotes(notes);
+      })
       .catch((reason) => { if (!cancelled) setError(String(reason)); });
     return () => { cancelled = true; };
   }, [activePaperId, viewLevel]);
@@ -391,6 +479,36 @@ export function Workspace({
     setSettingsOpen(false);
   };
 
+  const notePresetForCurrentLayer = (target?: GraphNode, autoCreate = false): StandaloneNoteCreationPreset => {
+    const targetType = target && ["project", "module", "paper", "knowledge", "standalone_note"].includes(target.nodeType)
+      && target.refId !== UNASSIGNED_MODULE_ID
+      ? target.nodeType as StandaloneNoteTarget["targetType"]
+      : null;
+    return {
+      projectId: viewLevel === "universe" ? null : currentProjectId,
+      moduleId: (viewLevel === "module" || viewLevel === "paper") && activeModuleId !== UNASSIGNED_MODULE_ID
+        ? activeModuleId
+        : null,
+      initialTarget: targetType && target ? {
+        targetType,
+        targetRefId: target.refId,
+        label: target.title || target.label,
+        groupLabel: "当前块",
+      } : undefined,
+      autoCreate,
+    };
+  };
+
+  const openStandaloneNotes = (focusNoteId?: string, preset = notePresetForCurrentLayer()) => {
+    setFocusedStandaloneNoteId(focusNoteId);
+    setStandaloneNotePreset(preset);
+    setStandaloneNotesOpen(true);
+  };
+
+  const createStandaloneNoteForLayer = (target?: GraphNode) => {
+    openStandaloneNotes(undefined, notePresetForCurrentLayer(target, true));
+  };
+
   const activateGraphNode = (node: GraphNode) => {
     setSettingsOpen(false);
     if (node.nodeType === "project") {
@@ -413,6 +531,10 @@ export function Workspace({
       setActivePaperId(node.refId);
       setViewLevel("paper");
       setSelection({ type: "paper", id: node.refId });
+      return;
+    }
+    if (node.nodeType === "standalone_note") {
+      openStandaloneNotes(node.refId);
       return;
     }
     selectGraphNode(node);
@@ -541,8 +663,8 @@ export function Workspace({
         <button className="secondary" type="button" onClick={() => { setLocalSearchMode("search"); setLocalSearchOpen(true); }}>
           本地搜索
         </button>
-        <button className="secondary" type="button" onClick={() => { setFocusedStandaloneNoteId(undefined); setStandaloneNotesOpen(true); }}>
-          独立笔记
+        <button className="secondary" type="button" onClick={() => openStandaloneNotes()}>
+          当前层笔记
         </button>
         <div className="topbar-spacer" />
         <span className="autosave-state">已自动保存</span>
@@ -666,7 +788,7 @@ export function Workspace({
           {displayGraph ? (
             <>
               <nav className="graph-breadcrumb" aria-label="图谱层级">
-                <button type="button" className={viewLevel === "universe" ? "is-current" : ""} onClick={() => { setViewLevel("universe"); setSelection(null); }}>项目总层</button>
+                <button type="button" className={viewLevel === "universe" ? "is-current" : ""} onClick={() => { setViewLevel("universe"); setActiveModuleId(null); setActivePaperId(null); setSelection(null); }}>项目总层</button>
                 {viewLevel !== "universe" && currentProject ? (
                   <button type="button" className={viewLevel === "project" ? "is-current" : ""} onClick={() => { setViewLevel("project"); setActiveModuleId(null); setActivePaperId(null); setSelection(null); }}>{currentProject.name}</button>
                 ) : null}
@@ -675,6 +797,27 @@ export function Workspace({
                 ) : null}
                 {viewLevel === "paper" && activePaperId ? <span className="is-current">论文聚焦</span> : null}
               </nav>
+              {viewLevel === "paper" && activePaperId ? (
+                <PaperFocusView
+                  title={focusedPaperTitle}
+                  info={paperFocusInfo}
+                  entries={paperFocusEntries}
+                  notes={paperFocusNotes}
+                  linkedStandaloneNotes={linkedStandaloneNotes}
+                  hasPdf={Boolean(focusedPaperNode?.hasPdf)}
+                  onOpenDetails={() => setDetailTarget({ paperId: activePaperId, initialTab: "info" })}
+                  onOpenPdf={() => {
+                    void libraryApi.listAttachments(activePaperId).then(async (attachments) => {
+                      const pdf = attachments.find((attachment) => attachment.contentType === "application/pdf" && attachment.localPathAvailable);
+                      if (!pdf) throw new Error("该文献没有可用的本地 PDF 路径");
+                      await libraryApi.openAttachment(pdf.id);
+                    }).catch((reason) => setError(String(reason)));
+                  }}
+                  onCreateLinkedNote={() => createStandaloneNoteForLayer(focusedPaperNode ?? undefined)}
+                  onOpenStandaloneNote={(id) => openStandaloneNotes(id)}
+                  onClearSelection={clearGraphSelection}
+                />
+              ) : (
               <GraphCanvas
               graph={displayGraph}
               levelKey={`${viewLevel}:${currentProjectId ?? "none"}:${activeModuleId ?? "none"}:${activePaperId ?? "none"}`}
@@ -691,6 +834,8 @@ export function Workspace({
               }}
               onAddZoteroPaper={() => { setSelectedCollection(null); setSearchOpen(true); }}
               onAddFromLibrary={() => { setLocalSearchMode("add"); setLocalSearchOpen(true); }}
+              onCreateStandaloneNote={createStandaloneNoteForLayer}
+              onOpenStandaloneNote={(id) => openStandaloneNotes(id)}
               canAddPaper={Boolean(currentProject && currentProject.status !== "archived")}
               onSavePosition={async (position) => {
                 if (!graph || position.refId.startsWith("paper-fact:") || position.refId === UNASSIGNED_MODULE_ID || viewLevel === "universe") return displayGraph;
@@ -708,7 +853,7 @@ export function Workspace({
               }}
               onSavePositions={async (positions) => {
                 if (!graph || viewLevel === "universe") return displayGraph;
-                const persistent = positions.filter((position) => !position.refId.startsWith("paper-fact:") && position.refId !== UNASSIGNED_MODULE_ID);
+                const persistent = positions.filter((position) => position.nodeType !== "standalone_note" && !position.refId.startsWith("paper-fact:") && position.refId !== UNASSIGNED_MODULE_ID);
                 if (!persistent.length) return displayGraph;
                 const saved = await workspaceApi.saveNodePositions(graph.projectId, persistent);
                 const displayed = externalExpanded ? await relationApi.getExpandedGraph(graph.projectId) : saved;
@@ -776,11 +921,12 @@ export function Workspace({
                 }
               }}
               onSetHidden={async (node, hidden) => {
-                if (!graph || node.refId.startsWith("paper-fact:") || node.refId === UNASSIGNED_MODULE_ID) return;
+                if (!graph || node.nodeType === "standalone_note" || node.refId.startsWith("paper-fact:") || node.refId === UNASSIGNED_MODULE_ID) return;
                 const saved = await workspaceApi.setNodeHidden(graph.projectId, node.nodeType, node.refId, hidden);
                 setGraph(externalExpanded ? await relationApi.getExpandedGraph(graph.projectId) : saved);
               }}
             />
+              )}
             </>
           ) : (
             <div className="workspace-welcome">
@@ -856,8 +1002,8 @@ export function Workspace({
                 </>
               ) : (
                 <>
-                  <p>论文周围连接元数据与已提升的关键条目；完整编辑仍可从论文右键菜单或右侧操作进入。</p>
-                  <dl><dt>关键信息</dt><dd>{paperFocusFacts.length}</dd><dt>标题语言</dt><dd>{titleLanguage === "chinese" ? "中文译名（缺省回退英文）" : "英文"}</dd></dl>
+                  <p>论文聚焦层按信息、摘要、结论、方法、局限和笔记分区展开，空分区也会保留结构位置。</p>
+                  <dl><dt>关键条目</dt><dd>{paperFocusEntries.length}</dd><dt>论文笔记</dt><dd>{paperFocusNotes.length}</dd><dt>关联独立笔记</dt><dd>{linkedStandaloneNotes.length}</dd><dt>标题语言</dt><dd>{titleLanguage === "chinese" ? "中文译名（缺省回退英文）" : "英文"}</dd></dl>
                   {activePaperId ? <button type="button" onClick={() => setDetailTarget({ paperId: activePaperId, initialTab: "info" })}>打开完整文献详情</button> : null}
                 </>
               )}
@@ -867,7 +1013,19 @@ export function Workspace({
                   <button className="secondary" type="button" onClick={() => { setLocalSearchMode("add"); setLocalSearchOpen(true); }}>从总文献库添加</button>
                 </div>
               ) : null}
-              <p className="muted">在图谱空白处右键也可添加文献；“居中”按钮可随时找回当前层级。</p>
+              <button className="secondary full-width" type="button" onClick={() => createStandaloneNoteForLayer(viewLevel === "paper" ? focusedPaperNode ?? undefined : undefined)}>在当前层新建独立笔记</button>
+              <p className="muted">在图谱空白处右键也可添加文献或笔记；“居中”按钮可随时找回当前层级。</p>
+            </div>
+          ) : selectedStandaloneNote ? (
+            <div className="inspector-content">
+              <span className="eyebrow">Layered standalone note</span>
+              <h2>{selectedStandaloneNote.title}</h2>
+              <p>{selectedStandaloneNote.contentMd || "这条笔记目前没有正文。"}</p>
+              <dl>
+                <dt>归属</dt><dd>{selectedStandaloneNote.moduleId ? standaloneScopeModules.find((module) => module.id === selectedStandaloneNote.moduleId)?.name ?? "模块" : selectedStandaloneNote.projectId ? projects.find((project) => project.id === selectedStandaloneNote.projectId)?.name ?? "项目" : "全局"}</dd>
+                <dt>连接</dt><dd>{selectedStandaloneNote.links.length}</dd>
+              </dl>
+              <button type="button" onClick={() => openStandaloneNotes(selectedStandaloneNote.id)}>打开并编辑</button>
             </div>
           ) : selectedExternal ? (
             <div className="inspector-content">
@@ -892,11 +1050,11 @@ export function Workspace({
             </div>
           ) : selectedPaper ? (
             <div className="inspector-content">
-              <span className="eyebrow">Literature bubble</span>
+              <span className="eyebrow">Literature node</span>
               <h2>{selectedPaper.label}</h2>
               <dl>
                 <dt>项目重要度</dt>
-                <dd>{selectedPaper.importance ?? 3} / 5（控制气泡大小）</dd>
+                <dd>{selectedPaper.importance ?? 3} / 5（控制论文块大小）</dd>
                 <dt>阅读等级</dt>
                 <dd>{selectedPaper.readingLevel ?? 0} / 4（控制边框层级）</dd>
                 <dt>来源</dt>
@@ -1124,7 +1282,12 @@ export function Workspace({
         <Suspense fallback={<div className="modal-backdrop"><div className="detail-empty">正在打开独立笔记…</div></div>}>
           <StandaloneNotesDialog
             focusNoteId={focusedStandaloneNoteId}
-            onClose={() => { setStandaloneNotesOpen(false); setFocusedStandaloneNoteId(undefined); }}
+            creationPreset={standaloneNotePreset}
+            projects={projects}
+            modules={standaloneScopeModules}
+            availableTargets={standaloneTargets}
+            onChanged={() => { void refreshStandaloneNotes().catch((reason) => setError(String(reason))); }}
+            onClose={() => { setStandaloneNotesOpen(false); setFocusedStandaloneNoteId(undefined); setStandaloneNotePreset(undefined); }}
           />
         </Suspense>
       ) : null}
@@ -1144,8 +1307,7 @@ export function Workspace({
           onOpenResult={async (result: SearchResult, targetProjectId: string | null) => {
             setLocalSearchOpen(false);
             if (result.entityType === "standalone_note") {
-              setFocusedStandaloneNoteId(result.entityId);
-              setStandaloneNotesOpen(true);
+              openStandaloneNotes(result.entityId);
               return;
             }
             if (targetProjectId && targetProjectId !== currentProjectId) {

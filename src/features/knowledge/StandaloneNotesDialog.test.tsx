@@ -18,6 +18,9 @@ const note: StandaloneNote = {
   id: "standalone-1",
   title: "研究计划",
   contentMd: "初始内容",
+  projectId: null,
+  moduleId: null,
+  links: [],
   sortOrder: 0,
   createdAt: "2026-07-16T00:00:00Z",
   updatedAt: "2026-07-16T00:00:00Z",
@@ -38,7 +41,7 @@ afterEach(() => {
 });
 
 test("standalone note edits autosave after 600 ms", async () => {
-  render(<StandaloneNotesDialog onClose={vi.fn()} />);
+  render(<StandaloneNotesDialog projects={[]} modules={[]} availableTargets={[]} onChanged={vi.fn()} onClose={vi.fn()} />);
   const editor = await screen.findByDisplayValue("初始内容");
   await act(async () => {});
   vi.useFakeTimers();
@@ -47,7 +50,12 @@ test("standalone note edits autosave after 600 ms", async () => {
   await act(async () => { await vi.advanceTimersByTimeAsync(650); });
   expect(knowledgeApi.updateStandaloneNote).toHaveBeenCalledWith(
     "standalone-1",
-    "研究计划",
-    "自动保存内容",
+    {
+      title: "研究计划",
+      contentMd: "自动保存内容",
+      projectId: null,
+      moduleId: null,
+      links: [],
+    },
   );
 });

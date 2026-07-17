@@ -114,9 +114,32 @@ pub struct StandaloneNote {
     pub id: String,
     pub title: String,
     pub content_md: String,
+    pub project_id: Option<String>,
+    pub module_id: Option<String>,
+    pub links: Vec<StandaloneNoteLink>,
     pub sort_order: i64,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandaloneNoteLink {
+    pub id: String,
+    pub note_id: String,
+    pub target_type: String,
+    pub target_ref_id: String,
+    pub label: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandaloneNoteLinkInput {
+    pub target_type: String,
+    pub target_ref_id: String,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -124,4 +147,7 @@ pub struct StandaloneNote {
 pub struct StandaloneNoteInput {
     pub title: String,
     pub content_md: String,
+    pub project_id: Option<String>,
+    pub module_id: Option<String>,
+    pub links: Vec<StandaloneNoteLinkInput>,
 }

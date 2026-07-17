@@ -23,7 +23,7 @@ export interface ResearchModule {
 }
 
 export interface GraphNode {
-  nodeType: "project" | "module" | "paper" | "knowledge" | "external_paper";
+  nodeType: "project" | "module" | "paper" | "knowledge" | "standalone_note" | "external_paper";
   refId: string;
   label: string;
   title: string;
@@ -47,7 +47,7 @@ export interface GraphEdge {
   id: string;
   sourceRefId: string;
   targetRefId: string;
-  edgeType: "membership" | "relation";
+  edgeType: "membership" | "relation" | "note_link";
   label: string;
   relationClass: string;
   relationType: string;
@@ -70,7 +70,7 @@ export interface ProjectGraph {
 }
 
 export interface NodePositionInput {
-  nodeType: "project" | "module" | "paper" | "knowledge" | "external_paper";
+  nodeType: "project" | "module" | "paper" | "knowledge" | "standalone_note" | "external_paper";
   refId: string;
   x: number;
   y: number;

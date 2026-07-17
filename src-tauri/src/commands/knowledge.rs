@@ -194,8 +194,7 @@ pub fn create_standalone_note(
 #[tauri::command]
 pub fn update_standalone_note(
     id: String,
-    title: String,
-    content_md: String,
+    input: StandaloneNoteInput,
     state: State<'_, AppState>,
 ) -> Result<StandaloneNote, String> {
     write(&state, |runtime| {
@@ -204,8 +203,7 @@ pub fn update_standalone_note(
             &mut runtime.database.connection,
             &paths,
             id,
-            title,
-            content_md,
+            input,
         )
     })
 }

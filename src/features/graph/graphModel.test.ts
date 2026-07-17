@@ -6,6 +6,7 @@ import cytoscape from "cytoscape";
 
 import type { ProjectGraph } from "../../types/workspace.ts";
 import {
+  addStandaloneNotesToGraph,
   graphElements,
   graphForHierarchy,
   nearestPaperTarget,
@@ -155,4 +156,18 @@ test("hierarchy projection keeps each level bounded", () => {
   const paperLayer = graphForHierarchy(graph, "paper", "module", "paper", [{ key: "year", label: "年份\n2026" }]);
   expect(paperLayer.nodes.map((node) => node.refId)).toEqual(["paper", "paper-fact:paper:year", "knowledge"]);
   expect(paperLayer.edges).toHaveLength(2);
+
+  const withNote = addStandaloneNotesToGraph(
+    graphForHierarchy(graph, "module", "module", null),
+    "module",
+    [{
+      id: "standalone", title: "模块研究计划", contentMd: "", projectId: "project", moduleId: "module",
+      links: [{ id: "link", noteId: "standalone", targetType: "paper", targetRefId: "paper", label: "待验证", createdAt: "", updatedAt: "" }],
+      sortOrder: 0, createdAt: "", updatedAt: "",
+    }],
+    "project",
+    "module",
+  );
+  expect(withNote.nodes.map((node) => node.nodeType)).toContain("standalone_note");
+  expect(withNote.edges.find((edge) => edge.edgeType === "note_link")?.targetRefId).toBe("paper");
 });

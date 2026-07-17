@@ -21,6 +21,8 @@ interface GraphCanvasProps {
   onTitleLanguageChange: (language: TitleLanguage) => void;
   onAddZoteroPaper: () => void;
   onAddFromLibrary: () => void;
+  onCreateStandaloneNote: (target?: GraphNode) => void;
+  onOpenStandaloneNote: (noteId: string) => void;
   canAddPaper: boolean;
   onSavePosition: (position: NodePositionInput) => Promise<ProjectGraph>;
   onSavePositions: (positions: NodePositionInput[]) => Promise<ProjectGraph>;
@@ -56,15 +58,18 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
       "background-color": "#252b2e",
       "border-color": "#69737a",
       "border-width": 1,
+      width: "data(nodeWidth)",
+      height: "data(nodeHeight)",
       "overlay-opacity": 0,
+      "transition-property": "width height background-color background-opacity border-color border-width overlay-opacity overlay-padding opacity",
+      "transition-duration": 150,
+      "transition-timing-function": "ease-out",
     },
   },
   {
     selector: 'node[nodeType = "project"]',
     style: {
       shape: "round-rectangle",
-      width: 170,
-      height: 72,
       "background-color": "#203026",
       "border-color": "#80a28a",
       "font-size": 13,
@@ -75,8 +80,6 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
     selector: 'node[nodeType = "module"]',
     style: {
       shape: "round-rectangle",
-      width: 126,
-      height: 54,
       "background-color": "data(color)",
       "background-opacity": 0.24,
       "border-color": "data(color)",
@@ -87,8 +90,6 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
     selector: 'node[nodeType = "project"][universe = 1]',
     style: {
       shape: "ellipse",
-      width: 148,
-      height: 148,
       "background-color": "#24352a",
       "border-color": "#92b59b",
       "border-width": 3,
@@ -100,8 +101,6 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
     selector: 'node[nodeType = "paper"]',
     style: {
       shape: "round-rectangle",
-      width: "data(nodeWidth)",
-      height: "data(nodeHeight)",
       "background-color": "#22282b",
       "border-color": "data(color)",
       "border-width": "data(borderWidth)",
@@ -113,8 +112,6 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
     selector: 'node[nodeType = "knowledge"]',
     style: {
       shape: "round-tag",
-      width: 118,
-      height: 34,
       "background-color": "#594f39",
       "background-opacity": 0.72,
       "border-color": "#b7a46c",
@@ -124,11 +121,21 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
     },
   },
   {
+    selector: 'node[nodeType = "standalone_note"]',
+    style: {
+      shape: "round-rectangle",
+      "background-color": "#312b3d",
+      "background-opacity": 0.9,
+      "border-color": "#b394cc",
+      "border-width": 1.5,
+      "font-size": 9,
+      "text-max-width": "148px",
+    },
+  },
+  {
     selector: 'node[nodeType = "external_paper"]',
     style: {
       shape: "ellipse",
-      width: 88,
-      height: 88,
       "background-color": "#25282b",
       "border-color": "#9c8769",
       "border-width": 2,
@@ -150,6 +157,23 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
     style: { "border-color": "#d48d84", "border-style": "dashed", opacity: 0.72 },
   },
   {
+    selector: "node.is-hovered",
+    style: {
+      width: "data(hoverWidth)",
+      height: "data(hoverHeight)",
+      "background-opacity": 1,
+      "border-color": "#d5efdc",
+      "overlay-color": "#b9e2c3",
+      "overlay-opacity": 0.16,
+      "overlay-padding": 10,
+      "z-index": 20,
+    },
+  },
+  {
+    selector: "node.is-ambient",
+    style: { "overlay-color": "#9fc8aa", "overlay-opacity": 0.08, "overlay-padding": 7 },
+  },
+  {
     selector: "node:selected",
     style: {
       "overlay-color": "#a9d0b3",
@@ -167,6 +191,21 @@ const cytoscapeStyle: cytoscape.StylesheetJson = [
       opacity: 0.58,
       "curve-style": "bezier",
       "target-arrow-shape": "none",
+    },
+  },
+  {
+    selector: 'edge[edgeType = "note_link"]',
+    style: {
+      width: 1.6,
+      label: "data(displayLabel)",
+      color: "#c9b6d7",
+      "font-size": 8,
+      "line-color": "#a88abd",
+      "line-style": "solid",
+      "target-arrow-shape": "diamond",
+      "target-arrow-color": "#a88abd",
+      "arrow-scale": 0.72,
+      opacity: 0.84,
     },
   },
   {
@@ -203,11 +242,15 @@ export function GraphCanvas(props: GraphCanvasProps) {
   const relationDragSourceRef = useRef<string | null>(null);
   const relationDragOriginalRef = useRef<{ id: string; x: number; y: number } | null>(null);
   const connectionModeRef = useRef(false);
+  const lastLevelKeyRef = useRef("");
+  const transitionTimerRef = useRef<number | null>(null);
   const [pdfOnly, setPdfOnly] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [undoPositions, setUndoPositions] = useState<NodePositionInput[] | null>(null);
   const [connectionMode, setConnectionMode] = useState(false);
+  const [renderedZoom, setRenderedZoom] = useState(props.graph.view.zoom);
+  const [transitioning, setTransitioning] = useState(false);
 
   graphRef.current = props.graph;
   callbacksRef.current = props;
@@ -229,7 +272,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
       },
       minZoom: 0.2,
       maxZoom: 3,
-      wheelSensitivity: 0.18,
+      wheelSensitivity: 0.34,
       boxSelectionEnabled: true,
       selectionType: "single",
       autoungrabify: false,
@@ -250,6 +293,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
       lastTapRef.current = { id, at: now };
       setContextMenu(null);
     });
+    cy.on("mouseover", "node", (event) => event.target.addClass("is-hovered"));
+    cy.on("mouseout", "node", (event) => event.target.removeClass("is-hovered"));
     cy.on("tap", (event) => {
       if (event.target === cy) {
         cy.$(":selected").unselect();
@@ -342,6 +387,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
       }, 280);
     };
     const updateZoomLabels = () => {
+      setRenderedZoom(cy.zoom());
       const compact = cy.zoom() < 0.58;
       cy.nodes('[nodeType = "paper"]').forEach((node) => {
         node.data("displayLabel", node.data(compact ? "compactLabel" : "fullLabel"));
@@ -351,11 +397,40 @@ export function GraphCanvas(props: GraphCanvasProps) {
     cy.on("zoom", updateZoomLabels);
     cy.on("pan zoom", scheduleViewSave);
 
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const floatNodes = () => {
+      if (reducedMotion || cy.destroyed() || cy.nodes().length > 48) return;
+      const floating = cy.nodes('[nodeType = "project"], [nodeType = "module"], [nodeType = "standalone_note"]');
+      floating.addClass("is-ambient");
+      floating.forEach((node, index) => {
+        if (node.grabbed()) return;
+        const origin = node.position();
+        const drift = index % 2 === 0 ? -3 : 3;
+        node.animate(
+          { position: { x: origin.x, y: origin.y + drift } },
+          {
+            duration: 1100,
+            easing: "ease-in-out",
+            complete: () => {
+              if (!cy.destroyed()) node.animate({ position: origin }, { duration: 1100, easing: "ease-in-out" });
+            },
+          },
+        );
+      });
+      window.setTimeout(() => { if (!cy.destroyed()) floating.removeClass("is-ambient"); }, 2300);
+    };
+    const ambientStart = window.setTimeout(floatNodes, 900);
+    const ambientTimer = window.setInterval(floatNodes, 4800);
+
     const observer = new ResizeObserver(() => cy.resize());
     observer.observe(containerRef.current);
     return () => {
       observer.disconnect();
       if (viewTimerRef.current !== null) window.clearTimeout(viewTimerRef.current);
+      window.clearTimeout(ambientStart);
+      window.clearInterval(ambientTimer);
+      if (transitionTimerRef.current !== null) window.clearTimeout(transitionTimerRef.current);
+      cy.elements().stop();
       cy.destroy();
       cyRef.current = null;
     };
@@ -365,6 +440,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
     const cy = cyRef.current;
     if (!cy) return;
     suppressViewSaveRef.current = true;
+    const levelChanged = lastLevelKeyRef.current !== props.levelKey;
+    lastLevelKeyRef.current = props.levelKey;
     cy.batch(() => {
       cy.elements().remove();
       cy.add(graphElements(props.graph, props.titleLanguage));
@@ -375,10 +452,63 @@ export function GraphCanvas(props: GraphCanvasProps) {
         node.data("displayLabel", node.data(compact ? "compactLabel" : "fullLabel"));
       });
     });
+    if (levelChanged) {
+      const visible = cy.elements().filter((element) => element.visible());
+      if (visible.length) cy.fit(visible, 72);
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const saveFittedView = () => {
+        const pan = cy.pan();
+        void callbacksRef.current.onSaveView({
+          ...graphRef.current.view,
+          viewportX: pan.x,
+          viewportY: pan.y,
+          zoom: cy.zoom(),
+        });
+      };
+      if (!reducedMotion) {
+        setTransitioning(true);
+        const targets = new Map(cy.nodes().map((node) => [node.id(), { ...node.position() }]));
+        const center = cy.extent();
+        const centerPoint = { x: (center.x1 + center.x2) / 2, y: (center.y1 + center.y2) / 2 };
+        cy.nodes().forEach((node) => {
+          const target = targets.get(node.id());
+          if (!target) return;
+          node.stop();
+          node.style("opacity", 0);
+          node.position({
+            x: centerPoint.x + (target.x - centerPoint.x) * 0.86,
+            y: centerPoint.y + (target.y - centerPoint.y) * 0.86,
+          });
+        });
+        cy.edges().style("opacity", 0);
+        window.requestAnimationFrame(() => {
+          if (cy.destroyed()) return;
+          cy.nodes().forEach((node) => {
+            const target = targets.get(node.id());
+            if (target) node.animate(
+              { position: target, style: { opacity: 1 } },
+              { duration: 360, easing: "ease-out-cubic", complete: () => node.removeStyle("opacity") },
+            );
+          });
+          cy.edges().animate(
+            { style: { opacity: 0.72 } },
+            { duration: 440, easing: "ease-out-cubic", complete: () => cy.edges().removeStyle("opacity") },
+          );
+        });
+        if (transitionTimerRef.current !== null) window.clearTimeout(transitionTimerRef.current);
+        transitionTimerRef.current = window.setTimeout(() => {
+          setTransitioning(false);
+          saveFittedView();
+          transitionTimerRef.current = null;
+        }, 460);
+      } else {
+        saveFittedView();
+      }
+    }
     window.requestAnimationFrame(() => {
       suppressViewSaveRef.current = false;
     });
-  }, [props.graph, props.titleLanguage]);
+  }, [props.graph, props.levelKey, props.titleLanguage]);
 
   useEffect(() => {
     const cy = cyRef.current;
@@ -412,25 +542,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
     if (!node.length) return;
     node.select();
   }, [props.selectedRefId, props.graph]);
-
-  useEffect(() => {
-    const cy = cyRef.current;
-    if (!cy) return;
-    const frame = window.requestAnimationFrame(() => {
-      const visible = cy.elements().filter((element) => element.visible());
-      if (visible.length) {
-        cy.fit(visible, 56);
-        const pan = cy.pan();
-        void callbacksRef.current.onSaveView({
-          ...graphRef.current.view,
-          viewportX: pan.x,
-          viewportY: pan.y,
-          zoom: cy.zoom(),
-        });
-      }
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [props.levelKey]);
 
   const autoArrange = async () => {
     setUndoPositions(
@@ -466,12 +577,20 @@ export function GraphCanvas(props: GraphCanvasProps) {
     });
   };
 
+  const adjustZoom = (delta: number) => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const zoom = Math.min(3, Math.max(0.2, cy.zoom() + delta));
+    cy.animate({ zoom }, { duration: 130, easing: "ease-out-cubic" });
+  };
+
   return (
-    <section className="graph-stage" aria-label="项目文献图谱">
+    <section className={`graph-stage${transitioning ? " is-transitioning" : ""}`} aria-label="项目文献图谱">
+      <div className="graph-transition-sheen" aria-hidden="true" />
       <div className="graph-controls">
-        <button type="button" title="缩小" onClick={() => void setViewport({ zoom: Math.max(0.2, props.graph.view.zoom - 0.1) })}>−</button>
-        <span>{Math.round(props.graph.view.zoom * 100)}%</span>
-        <button type="button" title="放大" onClick={() => void setViewport({ zoom: Math.min(3, props.graph.view.zoom + 0.1) })}>+</button>
+        <button type="button" title="缩小" onClick={() => adjustZoom(-0.14)}>−</button>
+        <span>{Math.round(renderedZoom * 100)}%</span>
+        <button type="button" title="放大" onClick={() => adjustZoom(0.14)}>+</button>
         <button type="button" onClick={centerVisible}>居中</button>
         <button type="button" disabled={props.externalExpanded} title={props.externalExpanded ? "关闭外部关联后可整理" : undefined} onClick={() => void autoArrange()}>一次性整理</button>
         <button type="button" disabled={!undoPositions} onClick={() => void undoArrange()}>撤销整理</button>
@@ -537,6 +656,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
               <strong>当前层级</strong>
               <button type="button" disabled={!props.canAddPaper} onClick={() => { props.onAddZoteroPaper(); setContextMenu(null); }}>从 Zotero 添加文献</button>
               <button type="button" disabled={!props.canAddPaper} onClick={() => { props.onAddFromLibrary(); setContextMenu(null); }}>从总文献库添加</button>
+              <button type="button" onClick={() => { props.onCreateStandaloneNote(); setContextMenu(null); }}>在当前层新建笔记</button>
               <button type="button" onClick={() => { centerVisible(); setContextMenu(null); }}>居中当前层级</button>
             </>
           ) : (
@@ -545,6 +665,11 @@ export function GraphCanvas(props: GraphCanvasProps) {
               {contextMenu.node.nodeType === "project" || contextMenu.node.nodeType === "module" || contextMenu.node.nodeType === "paper" ? (
                 <button type="button" onClick={() => { props.onActivateNode(contextMenu.node); setContextMenu(null); }}>进入此层</button>
               ) : null}
+              {contextMenu.node.nodeType === "standalone_note" ? (
+                <button type="button" onClick={() => { props.onOpenStandaloneNote(contextMenu.node.refId); setContextMenu(null); }}>打开独立笔记</button>
+              ) : (
+                <button type="button" onClick={() => { props.onCreateStandaloneNote(contextMenu.node); setContextMenu(null); }}>新建关联笔记</button>
+              )}
               {contextMenu.node.nodeType === "paper" ? (
                 <>
                   <button type="button" onClick={() => { props.onOpenDetails(contextMenu.node.refId); setContextMenu(null); }}>打开完整详情</button>

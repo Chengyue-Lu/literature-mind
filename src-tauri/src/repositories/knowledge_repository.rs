@@ -431,7 +431,7 @@ pub fn delete_note_tree(connection: &Connection, id: &str) -> Result<(), AppErro
 
 pub fn list_standalone_notes(connection: &Connection) -> Result<Vec<StandaloneNote>, AppError> {
     let mut statement = connection.prepare(
-        "SELECT id, title, content_md, sort_order, created_at, updated_at
+        "SELECT id, title, content_md, project_id, module_id, sort_order, created_at, updated_at
          FROM standalone_notes ORDER BY sort_order, updated_at DESC",
     )?;
     let rows = statement.query_map([], |row| {
@@ -439,9 +439,38 @@ pub fn list_standalone_notes(connection: &Connection) -> Result<Vec<StandaloneNo
             id: row.get(0)?,
             title: row.get(1)?,
             content_md: row.get(2)?,
-            sort_order: row.get(3)?,
-            created_at: row.get(4)?,
-            updated_at: row.get(5)?,
+            project_id: row.get(3)?,
+            module_id: row.get(4)?,
+            links: Vec::new(),
+            sort_order: row.get(5)?,
+            created_at: row.get(6)?,
+            updated_at: row.get(7)?,
+        })
+    })?;
+    let mut notes = rows.collect::<Result<Vec<_>, _>>()?;
+    for note in &mut notes {
+        note.links = list_standalone_note_links(connection, &note.id)?;
+    }
+    Ok(notes)
+}
+
+pub fn list_standalone_note_links(
+    connection: &Connection,
+    note_id: &str,
+) -> Result<Vec<crate::models::knowledge::StandaloneNoteLink>, AppError> {
+    let mut statement = connection.prepare(
+        "SELECT id, note_id, target_type, target_ref_id, label, created_at, updated_at
+         FROM standalone_note_links WHERE note_id = ?1 ORDER BY created_at, id",
+    )?;
+    let rows = statement.query_map(params![note_id], |row| {
+        Ok(crate::models::knowledge::StandaloneNoteLink {
+            id: row.get(0)?,
+            note_id: row.get(1)?,
+            target_type: row.get(2)?,
+            target_ref_id: row.get(3)?,
+            label: row.get(4)?,
+            created_at: row.get(5)?,
+            updated_at: row.get(6)?,
         })
     })?;
     rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
@@ -457,18 +486,33 @@ pub fn next_standalone_note_sort_order(connection: &Connection) -> Result<i64, A
         .map_err(AppError::from)
 }
 
+pub struct NewStandaloneNote<'a> {
+    pub id: &'a str,
+    pub title: &'a str,
+    pub content_md: &'a str,
+    pub project_id: Option<&'a str>,
+    pub module_id: Option<&'a str>,
+    pub sort_order: i64,
+    pub now: &'a str,
+}
+
 pub fn insert_standalone_note(
     connection: &Connection,
-    id: &str,
-    title: &str,
-    content_md: &str,
-    sort_order: i64,
-    now: &str,
+    note: NewStandaloneNote<'_>,
 ) -> Result<(), AppError> {
     connection.execute(
-        "INSERT INTO standalone_notes(id, title, content_md, sort_order, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-        params![id, title, content_md, sort_order, now],
+        "INSERT INTO standalone_notes(
+           id, title, content_md, project_id, module_id, sort_order, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+        params![
+            note.id,
+            note.title,
+            note.content_md,
+            note.project_id,
+            note.module_id,
+            note.sort_order,
+            note.now,
+        ],
     )?;
     Ok(())
 }
@@ -478,14 +522,46 @@ pub fn update_standalone_note(
     id: &str,
     title: &str,
     content_md: &str,
+    project_id: Option<&str>,
+    module_id: Option<&str>,
     now: &str,
 ) -> Result<(), AppError> {
     if connection.execute(
-        "UPDATE standalone_notes SET title = ?2, content_md = ?3, updated_at = ?4 WHERE id = ?1",
-        params![id, title, content_md, now],
+        "UPDATE standalone_notes
+         SET title = ?2, content_md = ?3, project_id = ?4, module_id = ?5, updated_at = ?6
+         WHERE id = ?1",
+        params![id, title, content_md, project_id, module_id, now],
     )? == 0
     {
         return Err(AppError::NotFound(format!("独立笔记 {id}")));
+    }
+    Ok(())
+}
+
+pub fn replace_standalone_note_links(
+    connection: &Connection,
+    note_id: &str,
+    links: &[crate::models::knowledge::StandaloneNoteLinkInput],
+    now: &str,
+) -> Result<(), AppError> {
+    connection.execute(
+        "DELETE FROM standalone_note_links WHERE note_id = ?1",
+        params![note_id],
+    )?;
+    let mut statement = connection.prepare(
+        "INSERT INTO standalone_note_links(
+           id, note_id, target_type, target_ref_id, label, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+    )?;
+    for link in links {
+        statement.execute(params![
+            uuid::Uuid::new_v4().to_string(),
+            note_id,
+            link.target_type,
+            link.target_ref_id,
+            link.label.trim(),
+            now,
+        ])?;
     }
     Ok(())
 }

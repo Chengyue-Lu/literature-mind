@@ -6,7 +6,8 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::db::{initialize_database, DatabaseRuntime};
 use crate::models::knowledge::{
-    KnowledgeEntryInput, NoteInput, StandaloneNoteInput, UpdatePaperProjectInput,
+    KnowledgeEntryInput, NoteInput, StandaloneNoteInput, StandaloneNoteLinkInput,
+    UpdatePaperProjectInput,
 };
 
 use super::knowledge_service::{
@@ -283,13 +284,20 @@ fn paper_projects_list_all_memberships_and_only_update_selected_membership() {
 
 #[test]
 fn standalone_notes_persist_autosave_and_search_index_updates() {
-    let (selected, paths, mut database, _project_id, _paper_id) = runtime("standalone-notes");
+    let (selected, paths, mut database, project_id, paper_id) = runtime("standalone-notes");
     let note = create_standalone_note(
         &mut database.connection,
         &paths,
         StandaloneNoteInput {
             title: "跨论文研究计划".to_string(),
             content_md: "初始内容".to_string(),
+            project_id: Some(project_id.clone()),
+            module_id: None,
+            links: vec![StandaloneNoteLinkInput {
+                target_type: "paper".to_string(),
+                target_ref_id: paper_id.clone(),
+                label: "研究入口".to_string(),
+            }],
         },
     )
     .expect("standalone note should create");
@@ -297,11 +305,26 @@ fn standalone_notes_persist_autosave_and_search_index_updates() {
         &mut database.connection,
         &paths,
         note.id.clone(),
-        "跨论文研究计划".to_string(),
-        "自动保存后的独立内容".to_string(),
+        StandaloneNoteInput {
+            title: "跨论文研究计划".to_string(),
+            content_md: "自动保存后的独立内容".to_string(),
+            project_id: Some(project_id.clone()),
+            module_id: None,
+            links: note
+                .links
+                .iter()
+                .map(|link| StandaloneNoteLinkInput {
+                    target_type: link.target_type.clone(),
+                    target_ref_id: link.target_ref_id.clone(),
+                    label: link.label.clone(),
+                })
+                .collect(),
+        },
     )
     .expect("standalone note should update");
     assert!(saved.content_md.contains("自动保存"));
+    assert_eq!(saved.project_id.as_deref(), Some(project_id.as_str()));
+    assert_eq!(saved.links.len(), 1);
     let indexed: bool = database
         .connection
         .query_row(
@@ -321,6 +344,16 @@ fn standalone_notes_persist_autosave_and_search_index_updates() {
             .len(),
         1
     );
+    reopened
+        .connection
+        .execute("DELETE FROM papers WHERE id = ?1", params![paper_id])
+        .expect("linked target should delete");
+    assert!(list_standalone_notes(&reopened.connection)
+        .expect("standalone links should reload")
+        .first()
+        .expect("standalone note should remain")
+        .links
+        .is_empty());
     delete_standalone_note(&mut reopened.connection, &paths, note.id)
         .expect("standalone note should delete");
     assert!(list_standalone_notes(&reopened.connection)

@@ -1,4 +1,4 @@
-# LiteratureMind 0.2.0 安装与数据目录说明
+# LiteratureMind 0.3.0 安装与数据目录说明
 
 ## 系统要求
 
@@ -11,10 +11,10 @@
 推荐运行：
 
 ```text
-src-tauri\target\release\bundle\nsis\LiteratureMind_0.2.0_x64-setup.exe
+src-tauri\target\release\bundle\nsis\LiteratureMind_0.3.0_x64-setup.exe
 ```
 
-安装包使用当前用户模式，不要求把科研数据库放入安装目录。当前 0.2.0 未使用代码签名证书，Windows SmartScreen 可能显示“未知发布者”；请核对下方 SHA-256 后再运行。
+安装包使用当前用户模式，不要求把科研数据库放入安装目录。当前 0.3.0 未使用代码签名证书，Windows SmartScreen 可能显示“未知发布者”；请核对下方 SHA-256 后再运行。
 
 也可将 `src-tauri\target\release\literature-mind.exe` 复制到用户有写权限的固定目录，作为便携版本运行。便携版本旁会保存一个很小的 `literaturemind.root.json` 定位文件。
 
@@ -46,7 +46,7 @@ Zotero 关闭时，项目、图谱、关键条目、笔记、关系、搜索、�
 ## 更新、移动与卸载
 
 - 更新前建议在设置页创建手动备份。
-- 0.2.0 数据库 schema 为 v4；旧 schema 会先自动备份再执行前向 migration。v4 新增独立笔记表与搜索索引，不会改变已有项目、文献或笔记。
+- 0.3.0 数据库 schema 为 v5；旧 schema 会先自动备份再执行前向 migration。v5 为已有独立笔记增加可空的项目/模块归属和连接表，旧笔记默认保持全局且不创建连接。
 - 移动便携 EXE 时同时移动 `literaturemind.root.json`，或在新位置重新选择同一科研数据目录。
 - 卸载应用不会把用户主动选择的外部科研数据目录当作安装文件删除。仍建议保留手动备份和 JSON/Markdown 导出。
 - 恢复备份会先生成 `pre-restore-*` 安全副本，并要求两次确认。
@@ -55,10 +55,10 @@ Zotero 关闭时，项目、图谱、关键条目、笔记、关系、搜索、�
 
 ```text
 literature-mind.exe
-SHA-256 36CED3434BB6D5EDE73A56F2D75F93C3AA3F91432E13B4171789A74FAE685210
+SHA-256 E41C919F260DA5796C7CCD1617A95496F86F6DFC33C71B8EDAC35E6C30022087
 
-LiteratureMind_0.2.0_x64-setup.exe
-SHA-256 698FF88F79B7DFFF5C11C57EA9BDE7D432B382AAE9A4D4047F9618F23209A091
+LiteratureMind_0.3.0_x64-setup.exe
+SHA-256 5A1160515F66EC70C60D9AD2DE805451A186F936222A5A9A37D81E4D09528FC3
 ```
 
 若重新构建，哈希会变化，应以新构建后 `Get-FileHash` 的结果为准。

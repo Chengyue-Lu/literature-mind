@@ -136,6 +136,28 @@ pub(crate) fn build_project_document(
         ),
         &values,
     )?;
+    let mut standalone_notes = query_json_rows(
+        connection,
+        "SELECT id, title, content_md AS contentMd, project_id AS projectId,
+                module_id AS moduleId, sort_order AS sortOrder,
+                created_at AS createdAt, updated_at AS updatedAt
+         FROM standalone_notes WHERE project_id = ?1 ORDER BY sort_order, created_at",
+        &values,
+    )?;
+    for note in &mut standalone_notes {
+        let note_id = note.get("id").and_then(Value::as_str).unwrap_or_default();
+        let link_values: [&dyn ToSql; 1] = [&note_id];
+        let links = query_json_rows(
+            connection,
+            "SELECT id, target_type AS targetType, target_ref_id AS targetRefId,
+                    label, created_at AS createdAt, updated_at AS updatedAt
+             FROM standalone_note_links WHERE note_id = ?1 ORDER BY created_at, id",
+            &link_values,
+        )?;
+        if let Some(object) = note.as_object_mut() {
+            object.insert("links".to_string(), json!(links));
+        }
+    }
 
     let relations = query_json_rows(
         connection,
@@ -188,6 +210,7 @@ pub(crate) fn build_project_document(
         "knowledgeEntries": knowledge_entries,
         "notes": notes,
         "zoteroNotes": zotero_notes,
+        "standaloneNotes": standalone_notes,
         "relations": relations,
         "graph": { "nodes": graph_nodes, "view": graph_view }
     }))
@@ -285,6 +308,36 @@ fn render_markdown(document: &Value) -> String {
         render_module(&mut output, document, Some(module));
     }
     render_module(&mut output, document, None);
+
+    output.push_str("## 项目独立笔记\n\n");
+    let standalone_notes = document["standaloneNotes"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if standalone_notes.is_empty() {
+        output.push_str("_暂无项目独立笔记_\n\n");
+    } else {
+        for note in standalone_notes {
+            output.push_str(&format!(
+                "### {}\n\n{}\n\n",
+                text(&note, "title"),
+                text(&note, "contentMd")
+            ));
+            let links = note["links"].as_array().cloned().unwrap_or_default();
+            if !links.is_empty() {
+                output.push_str("连接：\n");
+                for link in links {
+                    output.push_str(&format!(
+                        "- {} `{}` {}\n",
+                        text(&link, "targetType"),
+                        text(&link, "targetRefId"),
+                        text(&link, "label")
+                    ));
+                }
+                output.push('\n');
+            }
+        }
+    }
 
     output.push_str("## 项目关系\n\n");
     let relations = document["relations"]

@@ -133,5 +133,15 @@ Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra
 - 图谱选择只更新检查器，不再触发居中动画；空白点击取消选择，空白拖动保留视口，显式居中只作用于当前层。
 - 项目、模块、文献和文献元数据伪子层使用同一项目图投影；伪子层元数据节点不写入数据库。
 - TypeScript strict、Vite 生产构建、Rust fmt、严格 Clippy 和全部测试均通过。
+- `pnpm tauri build` 生成 15,049,728 byte 的 0.3.0 release EXE 和 5,134,108 byte 的 current-user NSIS 安装包。
+- 0.3.0 release EXE 在无定位文件的隔离便携目录中启动成功，窗口标题正确且可响应；启动未生成定位文件。
 - `pnpm tauri build` 生成 15,090,176 byte 的 0.2.0 release EXE 和 5,128,858 byte 的 current-user NSIS 安装包。
 - release EXE 在无定位文件的隔离便携目录中启动，1 秒内出现标题为“LiteratureMind · 本地科研工作区”的可响应窗口；启动前后未生成定位文件，确认仍等待用户明确选择数据目录。
+
+## 0.3.0 视觉与层级笔记增量验证
+
+- schema version 升至 5；独立笔记归属、连接唯一性、目标存在性、自连接防护、目标删除清理和搜索项目作用域均由数据库/Service 边界维护。
+- Rust 54 个测试全部通过，独立笔记集成测试扩展覆盖项目归属、论文连接、自动保存、重启持久化和搜索 trigger。
+- Vitest 增至 9 个文件、18 个测试；新增独立笔记图谱投影/连接边和结构化论文聚焦空状态测试。
+- 1000 文献节点 / 2000 边规模测试继续通过；环境浮动仅在不超过 48 个节点时启用，并在系统要求减少动态效果时关闭。
+- TypeScript strict、Vite 生产构建、Rust fmt、严格 Clippy 和全部测试均通过。

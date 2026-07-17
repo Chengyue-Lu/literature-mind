@@ -278,6 +278,7 @@ pub fn create_standalone_note(
     input: StandaloneNoteInput,
 ) -> Result<StandaloneNote, AppError> {
     validate_note(&input.title, &input.content_md)?;
+    validate_standalone_scope_and_links(connection, &input, None)?;
     prepare_write(connection, paths)?;
     let id = Uuid::new_v4().to_string();
     let now = now_utc();
@@ -285,12 +286,17 @@ pub fn create_standalone_note(
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     repository::insert_standalone_note(
         &transaction,
-        &id,
-        input.title.trim(),
-        &input.content_md,
-        sort_order,
-        &now,
+        repository::NewStandaloneNote {
+            id: &id,
+            title: input.title.trim(),
+            content_md: &input.content_md,
+            project_id: input.project_id.as_deref(),
+            module_id: input.module_id.as_deref(),
+            sort_order,
+            now: &now,
+        },
     )?;
+    repository::replace_standalone_note_links(&transaction, &id, &input.links, &now)?;
     transaction.commit()?;
     find_standalone_note(connection, &id)
 }
@@ -299,13 +305,24 @@ pub fn update_standalone_note(
     connection: &mut Connection,
     paths: &DataPaths,
     id: String,
-    title: String,
-    content_md: String,
+    input: StandaloneNoteInput,
 ) -> Result<StandaloneNote, AppError> {
-    validate_note(&title, &content_md)?;
+    validate_note(&input.title, &input.content_md)?;
+    find_standalone_note(connection, &id)?;
+    validate_standalone_scope_and_links(connection, &input, Some(&id))?;
     prepare_write(connection, paths)?;
+    let now = now_utc();
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    repository::update_standalone_note(&transaction, &id, title.trim(), &content_md, &now_utc())?;
+    repository::update_standalone_note(
+        &transaction,
+        &id,
+        input.title.trim(),
+        &input.content_md,
+        input.project_id.as_deref(),
+        input.module_id.as_deref(),
+        &now,
+    )?;
+    repository::replace_standalone_note_links(&transaction, &id, &input.links, &now)?;
     transaction.commit()?;
     find_standalone_note(connection, &id)
 }
@@ -355,6 +372,73 @@ fn validate_note(title: &str, content: &str) -> Result<(), AppError> {
         return Err(AppError::Validation(
             "笔记 Markdown 不能超过 500000 字符".to_string(),
         ));
+    }
+    Ok(())
+}
+
+fn validate_standalone_scope_and_links(
+    connection: &Connection,
+    input: &StandaloneNoteInput,
+    note_id: Option<&str>,
+) -> Result<(), AppError> {
+    if let Some(project_id) = input.project_id.as_deref() {
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1)",
+            rusqlite::params![project_id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(AppError::Validation("独立笔记所属项目不存在".to_string()));
+        }
+    }
+    if let Some(module_id) = input.module_id.as_deref() {
+        let module_project = connection
+            .query_row(
+                "SELECT project_id FROM modules WHERE id = ?1",
+                rusqlite::params![module_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .ok_or_else(|| AppError::Validation("独立笔记所属模块不存在".to_string()))?;
+        if input.project_id.as_deref() != Some(module_project.as_str()) {
+            return Err(AppError::Validation(
+                "独立笔记所属模块必须位于所选项目中".to_string(),
+            ));
+        }
+    }
+
+    let mut targets = HashSet::new();
+    for link in &input.links {
+        if link.label.chars().count() > 80 {
+            return Err(AppError::Validation(
+                "笔记连接标签不能超过 80 字符".to_string(),
+            ));
+        }
+        let key = (link.target_type.as_str(), link.target_ref_id.as_str());
+        if !targets.insert(key) {
+            return Err(AppError::Validation(
+                "同一笔记不能重复连接同一目标".to_string(),
+            ));
+        }
+        if link.target_type == "standalone_note" && note_id == Some(link.target_ref_id.as_str()) {
+            return Err(AppError::Validation("独立笔记不能连接自身".to_string()));
+        }
+        let table = match link.target_type.as_str() {
+            "project" => "projects",
+            "module" => "modules",
+            "paper" => "papers",
+            "knowledge" => "knowledge_entries",
+            "standalone_note" => "standalone_notes",
+            _ => return Err(AppError::Validation("未知的笔记连接目标类型".to_string())),
+        };
+        let exists: bool = connection.query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id = ?1)"),
+            rusqlite::params![link.target_ref_id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(AppError::Validation("笔记连接目标不存在".to_string()));
+        }
     }
     Ok(())
 }

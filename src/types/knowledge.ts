@@ -82,7 +82,43 @@ export interface StandaloneNote {
   id: string;
   title: string;
   contentMd: string;
+  projectId: string | null;
+  moduleId: string | null;
+  links: StandaloneNoteLink[];
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export type StandaloneNoteTargetType = "project" | "module" | "paper" | "knowledge" | "standalone_note";
+
+export interface StandaloneNoteLink {
+  id: string;
+  noteId: string;
+  targetType: StandaloneNoteTargetType;
+  targetRefId: string;
+  label: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StandaloneNoteLinkInput {
+  targetType: StandaloneNoteTargetType;
+  targetRefId: string;
+  label: string;
+}
+
+export interface StandaloneNoteInput {
+  title: string;
+  contentMd: string;
+  projectId: string | null;
+  moduleId: string | null;
+  links: StandaloneNoteLinkInput[];
+}
+
+export interface StandaloneNoteTarget {
+  targetType: StandaloneNoteTargetType;
+  targetRefId: string;
+  label: string;
+  groupLabel: string;
 }
