@@ -86,7 +86,7 @@ export function renderKnowledgeGraph(root) {
             `;
           }).join("")}
         </div>
-        <div class="graph-empty-tip">拖动空白区域平移 · 滚轮缩放 · 悬浮节点查看名称和直接关系</div>
+        <div class="graph-empty-tip">拖动空白区域平移 · 点击空白取消选择 · 滚轮缩放 · 悬浮查看名称</div>
       </div>
     </section>
   `;
@@ -121,6 +121,12 @@ export function renderKnowledgeGraph(root) {
   const clearEmphasis = () => {
     nodeElements.forEach((node) => node.classList.remove("is-related", "is-dimmed", "is-hovered"));
     edgeElements.forEach((edge) => edge.classList.remove("is-active", "is-dimmed"));
+  };
+
+  const clearSelection = () => {
+    selectedId = null;
+    nodeElements.forEach((node) => node.classList.remove("is-selected"));
+    clearEmphasis();
   };
 
   const emphasize = (id, hovered = false) => {
@@ -180,19 +186,29 @@ export function renderKnowledgeGraph(root) {
 
   viewport.addEventListener("pointerdown", (event) => {
     if (event.target.closest(".graph-node")) return;
-    panning = { x: event.clientX, y: event.clientY, panX, panY };
+    panning = { x: event.clientX, y: event.clientY, panX, panY, moved: false };
     viewport.setPointerCapture(event.pointerId);
     viewport.classList.add("is-panning");
   });
   viewport.addEventListener("pointermove", (event) => {
     if (!panning) return;
-    panX = panning.panX + event.clientX - panning.x;
-    panY = panning.panY + event.clientY - panning.y;
+    const deltaX = event.clientX - panning.x;
+    const deltaY = event.clientY - panning.y;
+    if (Math.hypot(deltaX, deltaY) > 5) panning.moved = true;
+    panX = panning.panX + deltaX;
+    panY = panning.panY + deltaY;
     applyTransform();
   });
   viewport.addEventListener("pointerup", (event) => {
+    if (!panning) return;
+    const shouldClearSelection = !panning.moved;
     panning = null;
-    viewport.releasePointerCapture(event.pointerId);
+    if (viewport.hasPointerCapture(event.pointerId)) viewport.releasePointerCapture(event.pointerId);
+    viewport.classList.remove("is-panning");
+    if (shouldClearSelection) clearSelection();
+  });
+  viewport.addEventListener("pointercancel", () => {
+    panning = null;
     viewport.classList.remove("is-panning");
   });
 }

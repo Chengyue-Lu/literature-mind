@@ -4,7 +4,7 @@ export function renderPaperWorkbench(root) {
   root.innerHTML = `
     <section class="mode-page paper-page">
       <header class="paper-titlebar">
-        <div class="paper-back">← 实验设计 / 关键证据</div>
+        <div class="paper-back">← 数据分析 / 关键证据</div>
         <div class="paper-title-main">
           <span class="eyebrow">PAPER WORKBENCH / 2025</span>
           <h2>${paperFocus.translatedTitle}</h2>
@@ -64,6 +64,16 @@ export function renderPaperWorkbench(root) {
         </main>
 
         <aside class="paper-relation-column">
+          <section class="workbench-card paper-location-card">
+            <header><span>归属</span><h3>文献位置</h3><small>可在此调整</small></header>
+            <button type="button"><i></i><span><strong>深海生物能量网络</strong><small>数据分析 / 关键证据</small></span><b>›</b></button>
+            <dl>
+              <div><dt>本地 PDF</dt><dd>已连接</dd></div>
+              <div><dt>资料来源</dt><dd>Zotero · 只读探针</dd></div>
+              <div><dt>最近编辑</dt><dd>8 分钟前</dd></div>
+            </dl>
+          </section>
+
           <section class="workbench-card research-judgement">
             <header><span>研究判断</span><small>我的结论</small></header>
             <strong>高价值，但不能单独证明因果关系。</strong>

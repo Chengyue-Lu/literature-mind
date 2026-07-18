@@ -7,34 +7,93 @@
     <title>LiteratureMind · 分层显示模式原型</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
-  <body>
+  <body data-ui-scale="1" data-density="balanced">
     <div class="prototype-shell">
-      <header class="prototype-header">
-        <div class="brand-lockup">
+      <aside class="prototype-sidebar" aria-label="主导航">
+        <div class="sidebar-brand">
           <div class="brand-mark">LM</div>
-          <div>
-            <span class="eyebrow">LITERATUREMIND / VIEW LAB</span>
-            <h1>分层显示模式实验</h1>
+          <div class="sidebar-copy">
+            <span class="eyebrow">LITERATUREMIND</span>
+            <strong>研究工作区</strong>
           </div>
         </div>
-        <div class="prototype-badge"><span></span> MOCK DATA · 不连接正式软件</div>
-      </header>
 
-      <nav class="mode-tabs" aria-label="显示模式原型">
-        <button type="button" data-view="atlas"><span>01</span>项目总览候选</button>
-        <button type="button" data-view="structure"><span>02</span>项目结构树</button>
-        <button type="button" data-view="evidence"><span>03</span>模块证据板</button>
-        <button type="button" data-view="graph"><span>04</span>融合图谱模式</button>
-        <button type="button" data-view="paper"><span>05</span>论文工作台</button>
-      </nav>
+        <nav class="app-nav">
+          <span class="nav-section-label">工作区</span>
+          <button type="button" data-view="atlas">
+            <i>01</i><span class="nav-copy"><strong>首页</strong><small>继续最近工作</small></span>
+          </button>
+          <span class="nav-section-label">当前项目</span>
+          <button type="button" data-view="structure">
+            <i>02</i><span class="nav-copy"><strong>项目结构</strong><small>模块、文献与笔记</small></span>
+          </button>
+          <button type="button" data-view="evidence">
+            <i>03</i><span class="nav-copy"><strong>文献证据板</strong><small>按研究角色组织</small></span>
+          </button>
+          <button type="button" data-view="graph">
+            <i>04</i><span class="nav-copy"><strong>融合图谱</strong><small>项目内关系视图</small></span>
+          </button>
+          <button type="button" data-view="paper">
+            <i>05</i><span class="nav-copy"><strong>论文工作台</strong><small>阅读、提炼与记录</small></span>
+          </button>
+        </nav>
 
-      <main id="prototype-root" aria-live="polite"></main>
+        <div class="sidebar-context">
+          <span>当前项目</span>
+          <strong>深海生物能量网络</strong>
+          <small>3 个示例模块 · 8 篇示例文献</small>
+        </div>
+        <button class="sidebar-collapse" id="collapse-sidebar" type="button" aria-expanded="true" aria-label="收起侧栏">
+          <span>‹</span><b>收起侧栏</b>
+        </button>
+      </aside>
 
-      <footer class="prototype-footer">
-        <span>本原型只用于比较信息架构与交互方向。</span>
-        <span id="mode-hint">选择上方模式开始评审</span>
-      </footer>
+      <div class="workspace-shell">
+        <header class="workspace-header">
+          <div class="workspace-context">
+            <span>本地研究工作区</span><i>/</i><strong id="current-view-label">首页</strong>
+          </div>
+          <div class="workspace-actions">
+            <div class="prototype-badge"><span></span> MOCK DATA</div>
+            <button class="settings-trigger" id="open-settings" type="button" aria-expanded="false" aria-controls="display-settings">显示设置</button>
+          </div>
+        </header>
+
+        <main id="prototype-root" aria-live="polite"></main>
+
+        <footer class="prototype-footer">
+          <span>本原型只用于比较信息架构与交互方向，不连接正式数据。</span>
+          <span id="mode-hint">选择左侧入口开始评审</span>
+        </footer>
+      </div>
     </div>
+
+    <section class="display-settings" id="display-settings" aria-label="显示设置" hidden>
+      <header>
+        <div><span class="eyebrow">APPEARANCE</span><h2>显示设置</h2></div>
+        <button id="close-settings" type="button" aria-label="关闭设置">×</button>
+      </header>
+      <div class="setting-group">
+        <div><strong>界面大小</strong><small>统一缩放导航、文字与内容。</small></div>
+        <div class="segmented-control" data-setting="scale">
+          <button type="button" data-scale="0.9">90%</button>
+          <button type="button" data-scale="1" class="is-active">100%</button>
+          <button type="button" data-scale="1.1">110%</button>
+          <button type="button" data-scale="1.25">125%</button>
+        </div>
+      </div>
+      <div class="setting-group">
+        <div><strong>信息密度</strong><small>只改变留白与行高，不缩小字体。</small></div>
+        <div class="segmented-control" data-setting="density">
+          <button type="button" data-density="compact">紧凑</button>
+          <button type="button" data-density="balanced" class="is-active">均衡</button>
+          <button type="button" data-density="comfortable">舒展</button>
+        </div>
+      </div>
+      <p>正式接入后，这两项将作为应用设置持久保存；图谱自身的缩放保持独立。</p>
+    </section>
+    <div class="settings-scrim" id="settings-scrim" hidden></div>
+
     <script type="module" src="./app.js"></script>
   </body>
 </html>
