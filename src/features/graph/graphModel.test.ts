@@ -11,7 +11,16 @@ import {
   graphForHierarchy,
   nearestPaperTarget,
   paperDisplayLabel,
+  workspaceLayerKey,
 } from "./graphModel.ts";
+
+test("workspace layer keys isolate unassigned modules by project", () => {
+  expect(workspaceLayerKey("universe", null, null)).toBe("universe");
+  expect(workspaceLayerKey("project", "project-a", null)).toBe("project:project-a");
+  expect(workspaceLayerKey("module", "project-a", "__unassigned__")).toBe("module:project-a:__unassigned__");
+  expect(workspaceLayerKey("module", "project-b", "__unassigned__")).toBe("module:project-b:__unassigned__");
+  expect(workspaceLayerKey("paper", "project-a", "module-a")).toBeNull();
+});
 
 test("relation drag selects only the nearest paper inside the drop radius", () => {
   const candidates = [
@@ -163,7 +172,7 @@ test("hierarchy projection keeps each level bounded", () => {
     [{
       id: "standalone", title: "模块研究计划", contentMd: "", projectId: "project", moduleId: "module",
       links: [{ id: "link", noteId: "standalone", targetType: "paper", targetRefId: "paper", label: "待验证", createdAt: "", updatedAt: "" }],
-      positions: [{ noteId: "standalone", layerKey: "module:module", x: 612, y: 318, updatedAt: "" }],
+      positions: [{ noteId: "standalone", layerKey: "module:project:module", x: 612, y: 318, updatedAt: "" }],
       sortOrder: 0, createdAt: "", updatedAt: "",
     }],
     "project",

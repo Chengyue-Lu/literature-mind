@@ -10,6 +10,7 @@ export interface AppStatus {
 export interface AppPreferences {
   titleLanguage: "english" | "chinese";
   motionLevel: "off" | "subtle" | "full";
+  rememberWorkspace: boolean;
 }
 
 export interface BackupInfo {

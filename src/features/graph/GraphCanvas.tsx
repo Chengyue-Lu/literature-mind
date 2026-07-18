@@ -13,6 +13,7 @@ import { graphElements, nearestPaperTarget, type MotionLevel, type TitleLanguage
 interface GraphCanvasProps {
   graph: ProjectGraph;
   levelKey: string;
+  hasSavedView: boolean;
   titleLanguage: TitleLanguage;
   motionLevel: MotionLevel;
   selectedRefId: string | null;
@@ -65,7 +66,11 @@ function cytoscapeStyle(motionLevel: MotionLevel): cytoscape.StylesheetJson {
       width: "data(nodeWidth)",
       height: "data(nodeHeight)",
       "overlay-opacity": 0,
-      "transition-property": "width height background-color background-opacity border-color border-width overlay-opacity overlay-padding opacity",
+      "overlay-shape": "round-rectangle",
+      "underlay-opacity": 0,
+      "underlay-padding": 8,
+      "underlay-shape": "round-rectangle",
+      "transition-property": "width height background-color background-opacity border-color border-width underlay-opacity underlay-padding opacity",
       "transition-duration": transitionDuration,
       "transition-timing-function": "ease-out",
     },
@@ -97,6 +102,8 @@ function cytoscapeStyle(motionLevel: MotionLevel): cytoscape.StylesheetJson {
       "background-color": "#24352a",
       "border-color": "#92b59b",
       "border-width": 3,
+      "overlay-shape": "ellipse",
+      "underlay-shape": "ellipse",
       "text-max-width": "118px",
       "font-size": 12,
     },
@@ -167,24 +174,45 @@ function cytoscapeStyle(motionLevel: MotionLevel): cytoscape.StylesheetJson {
       height: "data(hoverHeight)",
       "background-opacity": 1,
       "border-color": "#d5efdc",
-      "overlay-color": "#b9e2c3",
-      "overlay-opacity": 0.16,
-      "overlay-padding": 10,
+      "underlay-color": "#8fd5a8",
+      "underlay-opacity": 0.14,
+      "underlay-padding": 11,
       "z-index": 20,
     },
   },
   {
-    selector: "node.is-ambient",
-    style: { "overlay-color": "#9fc8aa", "overlay-opacity": 0.08, "overlay-padding": 7 },
+    selector: 'node[nodeType = "project"][universe = 1].is-hovered',
+    style: {
+      "background-color": "#2a4334",
+      "border-color": "#b9e4c6",
+      "border-width": 4,
+      "underlay-color": "#77d39a",
+      "underlay-opacity": 0.2,
+      "underlay-padding": 16,
+    },
   },
   {
     selector: "node:selected",
     style: {
-      "overlay-color": "#a9d0b3",
-      "overlay-opacity": 0.14,
-      "overlay-padding": 7,
+      "underlay-color": "#91d2a7",
+      "underlay-opacity": 0.18,
+      "underlay-padding": 10,
       "border-color": "#c4e0cb",
     },
+  },
+  {
+    selector: 'node[nodeType = "project"][universe = 1]:selected',
+    style: {
+      "background-color": "#294033",
+      "border-color": "#c6ebd0",
+      "border-width": 4,
+      "underlay-opacity": 0.22,
+      "underlay-padding": 14,
+    },
+  },
+  {
+    selector: "node:active",
+    style: { "underlay-opacity": 0.24, "underlay-padding": 8 },
   },
   {
     selector: "edge",
@@ -195,7 +223,14 @@ function cytoscapeStyle(motionLevel: MotionLevel): cytoscape.StylesheetJson {
       opacity: 0.58,
       "curve-style": "bezier",
       "target-arrow-shape": "none",
+      "transition-property": "width line-color opacity",
+      "transition-duration": transitionDuration,
+      "transition-timing-function": "ease-out",
     },
+  },
+  {
+    selector: "edge.is-pointer-edge",
+    style: { width: 2.4, "line-color": "#a9ceb5", opacity: 0.96, "z-index": 12 },
   },
   {
     selector: 'edge[edgeType = "note_link"]',
@@ -298,8 +333,14 @@ export function GraphCanvas(props: GraphCanvasProps) {
       lastTapRef.current = { id, at: now };
       setContextMenu(null);
     });
-    cy.on("mouseover", "node", (event) => event.target.addClass("is-hovered"));
-    cy.on("mouseout", "node", (event) => event.target.removeClass("is-hovered"));
+    cy.on("mouseover", "node", (event) => {
+      event.target.addClass("is-hovered");
+      event.target.connectedEdges().addClass("is-pointer-edge");
+    });
+    cy.on("mouseout", "node", (event) => {
+      event.target.removeClass("is-hovered");
+      event.target.connectedEdges().removeClass("is-pointer-edge");
+    });
     cy.on("tap", (event) => {
       if (event.target === cy) {
         cy.$(":selected").unselect();
@@ -402,43 +443,11 @@ export function GraphCanvas(props: GraphCanvasProps) {
     cy.on("zoom", updateZoomLabels);
     cy.on("pan zoom", scheduleViewSave);
 
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const floatNodes = () => {
-      const motionLevel = callbacksRef.current.motionLevel;
-      if (reducedMotion || motionLevel === "off" || cy.destroyed() || cy.nodes().length > 48) return;
-      const floating = cy.nodes('[nodeType = "project"], [nodeType = "module"], [nodeType = "standalone_note"]');
-      floating.addClass("is-ambient");
-      if (motionLevel === "subtle") {
-        window.setTimeout(() => { if (!cy.destroyed()) floating.removeClass("is-ambient"); }, 900);
-        return;
-      }
-      floating.forEach((node, index) => {
-        if (node.grabbed()) return;
-        const origin = node.position();
-        const drift = index % 2 === 0 ? -3 : 3;
-        node.animate(
-          { position: { x: origin.x, y: origin.y + drift } },
-          {
-            duration: 1100,
-            easing: "ease-in-out",
-            complete: () => {
-              if (!cy.destroyed()) node.animate({ position: origin }, { duration: 1100, easing: "ease-in-out" });
-            },
-          },
-        );
-      });
-      window.setTimeout(() => { if (!cy.destroyed()) floating.removeClass("is-ambient"); }, 2300);
-    };
-    const ambientStart = window.setTimeout(floatNodes, 900);
-    const ambientTimer = window.setInterval(floatNodes, 4800);
-
     const observer = new ResizeObserver(() => cy.resize());
     observer.observe(containerRef.current);
     return () => {
       observer.disconnect();
       if (viewTimerRef.current !== null) window.clearTimeout(viewTimerRef.current);
-      window.clearTimeout(ambientStart);
-      window.clearInterval(ambientTimer);
       if (transitionTimerRef.current !== null) window.clearTimeout(transitionTimerRef.current);
       cy.elements().stop();
       cy.destroy();
@@ -465,7 +474,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
     });
     if (levelChanged) {
       const visible = cy.elements().filter((element) => element.visible());
-      if (visible.length) {
+      const shouldFit = !props.hasSavedView && visible.length > 0;
+      if (shouldFit) {
         cy.fit(visible, 72);
         cy.panBy({ x: 0, y: 54 });
       }
@@ -516,17 +526,17 @@ export function GraphCanvas(props: GraphCanvasProps) {
         if (transitionTimerRef.current !== null) window.clearTimeout(transitionTimerRef.current);
         transitionTimerRef.current = window.setTimeout(() => {
           setTransitioning(false);
-          saveFittedView();
+          if (shouldFit) saveFittedView();
           transitionTimerRef.current = null;
         }, transitionDuration);
       } else {
-        saveFittedView();
+        if (shouldFit) saveFittedView();
       }
     }
     window.requestAnimationFrame(() => {
       suppressViewSaveRef.current = false;
     });
-  }, [props.graph, props.levelKey, props.motionLevel, props.titleLanguage]);
+  }, [props.graph, props.hasSavedView, props.levelKey, props.motionLevel, props.titleLanguage]);
 
   useEffect(() => {
     const cy = cyRef.current;

@@ -17,6 +17,7 @@ import type {
   Project,
   ProjectGraph,
   ResearchModule,
+  WorkspaceViewState,
 } from "../../types/workspace";
 import { GraphCanvas } from "../graph/GraphCanvas";
 import { PaperFocusView } from "../graph/PaperFocusView";
@@ -29,6 +30,7 @@ import {
   type MotionLevel,
   type TitleLanguage,
   type WorkspaceLevel,
+  workspaceLayerKey,
 } from "../graph/graphModel";
 import { knowledgeApi } from "../knowledge/knowledgeApi";
 import type { StandaloneNoteCreationPreset } from "../knowledge/StandaloneNotesDialog";
@@ -106,6 +108,9 @@ export function Workspace({
   const [standaloneScopeModules, setStandaloneScopeModules] = useState<ResearchModule[]>([]);
   const [titleLanguage, setTitleLanguage] = useState<TitleLanguage>("english");
   const [motionLevel, setMotionLevel] = useState<MotionLevel>("subtle");
+  const [rememberWorkspace, setRememberWorkspace] = useState(true);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [workspaceViews, setWorkspaceViews] = useState<Record<string, WorkspaceViewState>>({});
   const [selection, setSelection] = useState<Selection | null>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -124,6 +129,7 @@ export function Workspace({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const backgroundCheckedProjects = useRef(new Set<string>());
+  const workspaceViewsRef = useRef<Record<string, WorkspaceViewState>>({});
 
   const currentProject = useMemo(
     () => projects.find((project) => project.id === currentProjectId) ?? null,
@@ -141,6 +147,7 @@ export function Workspace({
       : modules.find((module) => module.id === activeModuleId) ?? null,
     [activeModuleId, modules],
   );
+  const currentLayerKey = workspaceLayerKey(viewLevel, currentProjectId, activeModuleId);
   const selectedModule = useMemo(
     () =>
       selection?.type === "module"
@@ -186,15 +193,29 @@ export function Workspace({
     ].filter((fact): fact is PaperFocusFact => Boolean(fact));
   }, [paperFocusInfo]);
   const displayGraph = useMemo(() => {
+    if (!workspaceReady) return null;
     const hierarchical = viewLevel === "universe"
       ? projectUniverseGraph(projects)
       : graph
         ? graphForHierarchy(graph, viewLevel, activeModuleId, activePaperId, paperFocusFacts)
         : null;
-    return hierarchical
+    const layered = hierarchical
       ? addStandaloneNotesToGraph(hierarchical, viewLevel, standaloneNotes, currentProjectId, activeModuleId)
       : null;
-  }, [activeModuleId, activePaperId, currentProjectId, graph, paperFocusFacts, projects, standaloneNotes, viewLevel]);
+    const persistedView = currentLayerKey ? workspaceViewsRef.current[currentLayerKey] : null;
+    return layered && persistedView
+      ? {
+        ...layered,
+        view: {
+          viewportX: persistedView.viewportX,
+          viewportY: persistedView.viewportY,
+          zoom: persistedView.zoom,
+          showMembershipEdges: persistedView.showMembershipEdges,
+          showRelationLabels: persistedView.showRelationLabels,
+        },
+      }
+      : layered;
+  }, [activeModuleId, activePaperId, currentLayerKey, currentProjectId, graph, paperFocusFacts, projects, standaloneNotes, viewLevel, workspaceReady, workspaceViews]);
   const focusedPaperNode = useMemo(
     () => activePaperId ? graph?.nodes.find((node) => node.nodeType === "paper" && node.refId === activePaperId) ?? null : null,
     [activePaperId, graph],
@@ -280,8 +301,47 @@ export function Workspace({
   }, [currentProjectId, externalExpanded]);
 
   useEffect(() => {
-    void refreshProjects().catch((reason: unknown) => setError(String(reason)));
-  }, [refreshProjects]);
+    let cancelled = false;
+    void Promise.all([
+      workspaceApi.listProjects(),
+      getAppPreferences(),
+      workspaceApi.getWorkspaceSession(),
+      workspaceApi.listWorkspaceViews(),
+    ])
+      .then(([loadedProjects, preferences, session, savedViews]) => {
+        if (cancelled) return;
+        const viewMap = preferences.rememberWorkspace
+          ? Object.fromEntries(savedViews.map((view) => [view.layerKey, view]))
+          : {};
+        const fallbackProjectId = loadedProjects.find((project) => project.status === "active")?.id
+          ?? loadedProjects[0]?.id
+          ?? null;
+        const rememberedProjectIsValid = Boolean(
+          preferences.rememberWorkspace
+          && session.projectId
+          && loadedProjects.some((project) => project.id === session.projectId),
+        );
+        const projectId = rememberedProjectIsValid ? session.projectId : fallbackProjectId;
+        const requestedLevel = preferences.rememberWorkspace ? session.level : "universe";
+        const level = requestedLevel === "universe" || rememberedProjectIsValid
+          ? requestedLevel
+          : "universe";
+
+        workspaceViewsRef.current = viewMap;
+        setWorkspaceViews(viewMap);
+        setProjects(loadedProjects);
+        setTitleLanguage(preferences.titleLanguage);
+        setMotionLevel(preferences.motionLevel);
+        setRememberWorkspace(preferences.rememberWorkspace);
+        setCurrentProjectId(projectId);
+        setViewLevel(level);
+        setActiveModuleId(level === "module" || level === "paper" ? session.moduleId : null);
+        setActivePaperId(level === "paper" ? session.paperId : null);
+        setWorkspaceReady(true);
+      })
+      .catch((reason: unknown) => setError(String(reason)));
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     void refreshStandaloneNotes().catch((reason: unknown) => setError(String(reason)));
@@ -295,17 +355,47 @@ export function Workspace({
   }, [projects, standaloneNotesOpen]);
 
   useEffect(() => {
-    void getAppPreferences()
-      .then((preferences) => {
-        setTitleLanguage(preferences.titleLanguage);
-        setMotionLevel(preferences.motionLevel);
-      })
-      .catch((reason) => setError(String(reason)));
-  }, []);
+    if (!workspaceReady) return;
+    void refreshCurrentWorkspace().catch((reason: unknown) => setError(String(reason)));
+  }, [refreshCurrentWorkspace, workspaceReady]);
 
   useEffect(() => {
-    void refreshCurrentWorkspace().catch((reason: unknown) => setError(String(reason)));
-  }, [refreshCurrentWorkspace]);
+    if (!workspaceReady || !rememberWorkspace) return;
+    const timer = window.setTimeout(() => {
+      void workspaceApi.saveWorkspaceSession({
+        level: viewLevel,
+        projectId: currentProjectId,
+        moduleId: viewLevel === "module" || viewLevel === "paper" ? activeModuleId : null,
+        paperId: viewLevel === "paper" ? activePaperId : null,
+      }).catch((reason) => setError(String(reason)));
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [activeModuleId, activePaperId, currentProjectId, rememberWorkspace, viewLevel, workspaceReady]);
+
+  useEffect(() => {
+    if (!workspaceReady || !graph || graph.projectId !== currentProjectId) return;
+    if (viewLevel === "module" || viewLevel === "paper") {
+      const moduleExists = activeModuleId === UNASSIGNED_MODULE_ID
+        || Boolean(activeModuleId && modules.some((module) => module.id === activeModuleId));
+      if (!moduleExists) {
+        setViewLevel("project");
+        setActiveModuleId(null);
+        setActivePaperId(null);
+        setSelection(null);
+        return;
+      }
+    }
+    if (viewLevel === "paper") {
+      const paperExists = Boolean(activePaperId && graph.nodes.some(
+        (node) => node.nodeType === "paper" && node.refId === activePaperId,
+      ));
+      if (!paperExists) {
+        setViewLevel(activeModuleId ? "module" : "project");
+        setActivePaperId(null);
+        setSelection(null);
+      }
+    }
+  }, [activeModuleId, activePaperId, currentProjectId, graph, modules, viewLevel, workspaceReady]);
 
   useEffect(() => {
     if (!zoteroConnected) {
@@ -610,6 +700,25 @@ export function Workspace({
     }
   };
 
+  const resetWorkspaceUiState = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await workspaceApi.resetWorkspacePersistence();
+      workspaceViewsRef.current = {};
+      setWorkspaceViews({});
+      setViewLevel("universe");
+      setActiveModuleId(null);
+      setActivePaperId(null);
+      setSelection(null);
+      setOperationMessage("已重置上次层级、缩放比例和各层视野位置。");
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <main className="workspace-shell">
       <header className="workspace-topbar">
@@ -618,7 +727,7 @@ export function Workspace({
           <strong>LiteratureMind</strong>
         </div>
         <button
-          className={viewLevel === "universe" ? "secondary is-active" : "secondary"}
+          className={viewLevel === "universe" ? "secondary is-active topbar-universe" : "secondary topbar-universe"}
           type="button"
           onClick={() => {
             setViewLevel("universe");
@@ -651,10 +760,11 @@ export function Workspace({
             </option>
           ))}
         </select>
-        <button type="button" onClick={() => setEditor({ kind: "new-project" })}>
+        <button className="topbar-create-project" type="button" onClick={() => setEditor({ kind: "new-project" })}>
           新建项目
         </button>
         <button
+          className="topbar-add-paper"
           type="button"
           disabled={!currentProject || currentProject.status === "archived"}
           title={!zoteroConnected ? "Zotero 当前显示为离线；仍可点击后查看明确错误" : undefined}
@@ -665,16 +775,16 @@ export function Workspace({
         >
           添加 Zotero 文献
         </button>
-        <button className="secondary" type="button" onClick={() => { setLocalSearchMode("search"); setLocalSearchOpen(true); }}>
+        <button className="secondary topbar-search" type="button" onClick={() => { setLocalSearchMode("search"); setLocalSearchOpen(true); }}>
           本地搜索
         </button>
-        <button className="secondary" type="button" onClick={() => openStandaloneNotes()}>
+        <button className="secondary topbar-notes" type="button" onClick={() => openStandaloneNotes()}>
           当前层笔记
         </button>
         <div className="topbar-spacer" />
         <span className="autosave-state">已自动保存</span>
         <button
-          className={zoteroConnected ? "connection-pill is-connected" : "connection-pill"}
+          className={zoteroConnected ? "connection-pill is-connected topbar-connection" : "connection-pill topbar-connection"}
           type="button"
           title={zoteroMessage}
           onClick={() => void onRefreshZotero()}
@@ -683,7 +793,7 @@ export function Workspace({
           {zoteroConnected ? "Zotero 已连接" : "Zotero 未连接"}
         </button>
         <button
-          className="secondary"
+          className="secondary topbar-settings"
           type="button"
           onClick={() => {
             setSettingsOpen((current) => !current);
@@ -694,7 +804,7 @@ export function Workspace({
         </button>
       </header>
 
-      <div className="workspace-main">
+      <div className={`workspace-main${settingsOpen || selection ? " inspector-open" : ""}`}>
         <aside className="workspace-sidebar">
           <div className="sidebar-heading">
             <div>
@@ -826,6 +936,7 @@ export function Workspace({
               <GraphCanvas
               graph={displayGraph}
               levelKey={`${viewLevel}:${currentProjectId ?? "none"}:${activeModuleId ?? "none"}:${activePaperId ?? "none"}`}
+              hasSavedView={Boolean(currentLayerKey && workspaceViewsRef.current[currentLayerKey])}
               titleLanguage={titleLanguage}
               motionLevel={motionLevel}
               selectedRefId={selection?.id ?? null}
@@ -834,19 +945,21 @@ export function Workspace({
               onActivateNode={activateGraphNode}
               onTitleLanguageChange={(language) => {
                 setTitleLanguage(language);
-                void updateAppPreferences({ titleLanguage: language, motionLevel })
+                void updateAppPreferences({ titleLanguage: language, motionLevel, rememberWorkspace })
                   .then((preferences) => {
                     setTitleLanguage(preferences.titleLanguage);
                     setMotionLevel(preferences.motionLevel);
+                    setRememberWorkspace(preferences.rememberWorkspace);
                   })
                   .catch((reason) => setError(String(reason)));
               }}
               onMotionLevelChange={(level) => {
                 setMotionLevel(level);
-                void updateAppPreferences({ titleLanguage, motionLevel: level })
+                void updateAppPreferences({ titleLanguage, motionLevel: level, rememberWorkspace })
                   .then((preferences) => {
                     setTitleLanguage(preferences.titleLanguage);
                     setMotionLevel(preferences.motionLevel);
+                    setRememberWorkspace(preferences.rememberWorkspace);
                   })
                   .catch((reason) => setError(String(reason)));
               }}
@@ -857,13 +970,7 @@ export function Workspace({
               canAddPaper={Boolean(currentProject && currentProject.status !== "archived")}
               onSavePosition={async (position) => {
                 if (position.nodeType === "standalone_note") {
-                  const layerKey = viewLevel === "universe"
-                    ? "universe"
-                    : viewLevel === "project" && currentProjectId
-                      ? `project:${currentProjectId}`
-                      : viewLevel === "module" && activeModuleId
-                        ? `module:${activeModuleId}`
-                        : null;
+                  const layerKey = workspaceLayerKey(viewLevel, currentProjectId, activeModuleId);
                   if (!layerKey) return displayGraph;
                   try {
                     const saved = await knowledgeApi.saveStandaloneNotePosition(position.refId, layerKey, position.x, position.y);
@@ -902,15 +1009,19 @@ export function Workspace({
                 return displayed;
               }}
               onSaveView={async (view) => {
-                if (!graph || viewLevel === "universe") return displayGraph;
+                if (!currentLayerKey) return displayGraph;
+                const savedView: WorkspaceViewState = { layerKey: currentLayerKey, ...view };
+                const renderedFlagsChanged = view.showMembershipEdges !== displayGraph.view.showMembershipEdges
+                  || view.showRelationLabels !== displayGraph.view.showRelationLabels;
+                const nextViews = { ...workspaceViewsRef.current, [currentLayerKey]: savedView };
+                workspaceViewsRef.current = nextViews;
+                if (renderedFlagsChanged) setWorkspaceViews(nextViews);
                 try {
-                  const saved = await workspaceApi.saveGraphView(graph.projectId, view);
-                  const displayed = externalExpanded ? await relationApi.getExpandedGraph(graph.projectId) : saved;
-                  setGraph(displayed);
-                  return displayed;
+                  if (rememberWorkspace) await workspaceApi.saveWorkspaceView(savedView);
+                  return { ...displayGraph, view };
                 } catch (reason) {
                   setError(String(reason));
-                  return graph;
+                  return displayGraph;
                 }
               }}
               onAutoArrange={async () => {
@@ -994,6 +1105,27 @@ export function Workspace({
                 <dt>实例</dt>
                 <dd>{appStatus.instanceUuid}</dd>
               </dl>
+              <h3>界面状态</h3>
+              <label className="settings-toggle">
+                <span>
+                  <strong>恢复上次工作区</strong>
+                  <small>默认记住最后层级，以及各层的缩放和视野位置。</small>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={rememberWorkspace}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    setRememberWorkspace(enabled);
+                    void updateAppPreferences({ titleLanguage, motionLevel, rememberWorkspace: enabled })
+                      .then((preferences) => setRememberWorkspace(preferences.rememberWorkspace))
+                      .catch((reason) => setError(String(reason)));
+                  }}
+                />
+              </label>
+              <button className="secondary full-width" type="button" disabled={busy} onClick={() => void resetWorkspaceUiState()}>
+                重置层级与视野位置
+              </button>
               <button type="button" disabled={busy} onClick={() => void onManualBackup()}>
                 创建手动备份
               </button>

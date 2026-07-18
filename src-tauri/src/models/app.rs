@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub struct AppPreferences {
     pub title_language: String,
     pub motion_level: String,
+    pub remember_workspace: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -12,4 +13,5 @@ pub struct AppPreferences {
 pub struct UpdateAppPreferencesInput {
     pub title_language: String,
     pub motion_level: String,
+    pub remember_workspace: bool,
 }

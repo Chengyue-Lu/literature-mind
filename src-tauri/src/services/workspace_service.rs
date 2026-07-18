@@ -1,12 +1,15 @@
 use std::collections::HashMap;
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{params, Connection, TransactionBehavior};
 use uuid::Uuid;
 
 use crate::data_root::DataPaths;
 use crate::db::{now_utc, prepare_write};
 use crate::error::AppError;
-use crate::models::workspace::{GraphView, Module, NodePositionInput, Project, ProjectGraph};
+use crate::models::workspace::{
+    GraphView, Module, NodePositionInput, Project, ProjectGraph, WorkspaceSessionState,
+    WorkspaceViewState,
+};
 use crate::repositories::workspace_repository as repository;
 
 pub fn list_projects(connection: &Connection) -> Result<Vec<Project>, AppError> {
@@ -363,6 +366,165 @@ pub fn save_graph_view(
     repository::update_graph_view(&transaction, &project_id, &view, &now_utc())?;
     transaction.commit()?;
     repository::get_project_graph(connection, &project_id)
+}
+
+pub fn list_workspace_views(connection: &Connection) -> Result<Vec<WorkspaceViewState>, AppError> {
+    let mut statement = connection.prepare(
+        "SELECT layer_key, viewport_x, viewport_y, zoom,
+                show_membership_edges, show_relation_labels
+         FROM workspace_view_states
+         ORDER BY layer_key",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok(WorkspaceViewState {
+            layer_key: row.get(0)?,
+            viewport_x: row.get(1)?,
+            viewport_y: row.get(2)?,
+            zoom: row.get(3)?,
+            show_membership_edges: row.get::<_, i64>(4)? != 0,
+            show_relation_labels: row.get::<_, i64>(5)? != 0,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn get_workspace_session(connection: &Connection) -> Result<WorkspaceSessionState, AppError> {
+    connection
+        .query_row(
+            "SELECT level, project_id, module_id, paper_id
+             FROM workspace_session_state WHERE singleton_id = 1",
+            [],
+            |row| {
+                Ok(WorkspaceSessionState {
+                    level: row.get(0)?,
+                    project_id: row.get(1)?,
+                    module_id: row.get(2)?,
+                    paper_id: row.get(3)?,
+                })
+            },
+        )
+        .map_err(AppError::from)
+}
+
+pub fn save_workspace_view_state(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    view: WorkspaceViewState,
+) -> Result<WorkspaceViewState, AppError> {
+    validate_workspace_layer_key(&view.layer_key)?;
+    if !view.viewport_x.is_finite()
+        || !view.viewport_y.is_finite()
+        || !view.zoom.is_finite()
+        || view.viewport_x.abs() > 10_000_000.0
+        || view.viewport_y.abs() > 10_000_000.0
+        || !(0.05..=10.0).contains(&view.zoom)
+    {
+        return Err(AppError::Validation("工作区视口参数无效。".to_string()));
+    }
+    prepare_write(connection, paths)?;
+    connection.execute(
+        "INSERT INTO workspace_view_states(
+            layer_key, viewport_x, viewport_y, zoom,
+            show_membership_edges, show_relation_labels, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(layer_key) DO UPDATE SET
+            viewport_x = excluded.viewport_x,
+            viewport_y = excluded.viewport_y,
+            zoom = excluded.zoom,
+            show_membership_edges = excluded.show_membership_edges,
+            show_relation_labels = excluded.show_relation_labels,
+            updated_at = excluded.updated_at",
+        params![
+            view.layer_key,
+            view.viewport_x,
+            view.viewport_y,
+            view.zoom,
+            view.show_membership_edges,
+            view.show_relation_labels,
+            now_utc(),
+        ],
+    )?;
+    Ok(view)
+}
+
+pub fn save_workspace_session(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    session: WorkspaceSessionState,
+) -> Result<WorkspaceSessionState, AppError> {
+    validate_workspace_session(&session)?;
+    prepare_write(connection, paths)?;
+    connection.execute(
+        "UPDATE workspace_session_state
+         SET level = ?1, project_id = ?2, module_id = ?3, paper_id = ?4, updated_at = ?5
+         WHERE singleton_id = 1",
+        params![
+            session.level,
+            session.project_id,
+            session.module_id,
+            session.paper_id,
+            now_utc(),
+        ],
+    )?;
+    get_workspace_session(connection)
+}
+
+pub fn reset_workspace_persistence(
+    connection: &mut Connection,
+    paths: &DataPaths,
+) -> Result<(), AppError> {
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    transaction.execute("DELETE FROM workspace_view_states", [])?;
+    transaction.execute(
+        "UPDATE workspace_session_state
+         SET level = 'universe', project_id = NULL, module_id = NULL,
+             paper_id = NULL, updated_at = ?1
+         WHERE singleton_id = 1",
+        params![now_utc()],
+    )?;
+    transaction.commit()?;
+    Ok(())
+}
+
+fn validate_workspace_layer_key(layer_key: &str) -> Result<(), AppError> {
+    let valid = layer_key == "universe"
+        || layer_key
+            .strip_prefix("project:")
+            .is_some_and(|id| !id.is_empty())
+        || layer_key.strip_prefix("module:").is_some_and(|scope| {
+            let mut parts = scope.split(':');
+            parts.next().is_some_and(|part| !part.is_empty())
+                && parts.next().is_some_and(|part| !part.is_empty())
+                && parts.next().is_none()
+        });
+    if !valid || layer_key.len() > 320 {
+        return Err(AppError::Validation("工作区层级标识无效。".to_string()));
+    }
+    Ok(())
+}
+
+fn validate_workspace_session(session: &WorkspaceSessionState) -> Result<(), AppError> {
+    let has_project = session
+        .project_id
+        .as_deref()
+        .is_some_and(|id| !id.is_empty());
+    let has_module = session
+        .module_id
+        .as_deref()
+        .is_some_and(|id| !id.is_empty());
+    let has_paper = session.paper_id.as_deref().is_some_and(|id| !id.is_empty());
+    let valid = match session.level.as_str() {
+        "universe" => true,
+        "project" => has_project,
+        "module" => has_project && has_module,
+        "paper" => has_project && has_module && has_paper,
+        _ => false,
+    };
+    if !valid {
+        return Err(AppError::Validation("工作区恢复状态无效。".to_string()));
+    }
+    Ok(())
 }
 
 fn validate_name(value: String, label: &str) -> Result<String, AppError> {

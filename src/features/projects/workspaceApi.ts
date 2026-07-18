@@ -6,6 +6,8 @@ import type {
   Project,
   ProjectGraph,
   ResearchModule,
+  WorkspaceSessionState,
+  WorkspaceViewState,
 } from "../../types/workspace";
 
 export const workspaceApi = {
@@ -53,6 +55,16 @@ export const workspaceApi = {
     invoke<ProjectGraph>("save_node_positions", { projectId, positions }),
   saveGraphView: (projectId: string, view: GraphView) =>
     invoke<ProjectGraph>("save_graph_view", { projectId, view }),
+  listWorkspaceViews: () =>
+    invoke<WorkspaceViewState[]>("list_workspace_views"),
+  getWorkspaceSession: () =>
+    invoke<WorkspaceSessionState>("get_workspace_session"),
+  saveWorkspaceView: (view: WorkspaceViewState) =>
+    invoke<WorkspaceViewState>("save_workspace_view_state", { view }),
+  saveWorkspaceSession: (session: WorkspaceSessionState) =>
+    invoke<WorkspaceSessionState>("save_workspace_session", { session }),
+  resetWorkspacePersistence: () =>
+    invoke<void>("reset_workspace_persistence"),
   autoArrangeGraph: (projectId: string) =>
     invoke<ProjectGraph>("auto_arrange_graph", { projectId }),
   setNodeHidden: (projectId: string, nodeType: string, refId: string, hidden: boolean) =>

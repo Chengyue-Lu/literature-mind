@@ -9,6 +9,17 @@ export type MotionLevel = "off" | "subtle" | "full";
 
 export const UNASSIGNED_MODULE_ID = "__unassigned__";
 
+export function workspaceLayerKey(
+  level: WorkspaceLevel,
+  projectId: string | null,
+  moduleId: string | null,
+): string | null {
+  if (level === "universe") return "universe";
+  if (level === "project" && projectId) return `project:${projectId}`;
+  if (level === "module" && projectId && moduleId) return `module:${projectId}:${moduleId}`;
+  return null;
+}
+
 export interface PaperFocusFact {
   key: string;
   label: string;
@@ -261,13 +272,7 @@ export function addStandaloneNotesToGraph(
   projectId: string | null,
   moduleId: string | null,
 ): ProjectGraph {
-  const layerKey = level === "universe"
-    ? "universe"
-    : level === "project" && projectId
-      ? `project:${projectId}`
-      : level === "module" && moduleId
-        ? `module:${moduleId}`
-        : null;
+  const layerKey = workspaceLayerKey(level, projectId, moduleId);
   const baseVisibleIds = new Set(graph.nodes.map((node) => node.refId));
   const scoped = notes.filter((note) => {
     const linksVisibleBlock = note.links.some((link) => baseVisibleIds.has(link.targetRefId));

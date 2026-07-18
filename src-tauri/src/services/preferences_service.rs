@@ -22,9 +22,19 @@ pub fn get_preferences(connection: &Connection) -> Result<AppPreferences, AppErr
         )
         .optional()?
         .unwrap_or_else(|| "subtle".to_string());
+    let remember_workspace = connection
+        .query_row(
+            "SELECT value FROM app_meta WHERE key = 'remember_workspace'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .map(|value| value != "0")
+        .unwrap_or(true);
     Ok(AppPreferences {
         title_language,
         motion_level,
+        remember_workspace,
     })
 }
 
@@ -54,6 +64,11 @@ pub fn update_preferences(
         "INSERT INTO app_meta(key, value) VALUES ('motion_level', ?1)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         params![input.motion_level],
+    )?;
+    transaction.execute(
+        "INSERT INTO app_meta(key, value) VALUES ('remember_workspace', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![if input.remember_workspace { "1" } else { "0" }],
     )?;
     transaction.commit()?;
     get_preferences(connection)
@@ -90,12 +105,18 @@ mod tests {
                 .motion_level,
             "subtle"
         );
+        assert!(
+            get_preferences(&database.connection)
+                .expect("default workspace preference should read")
+                .remember_workspace
+        );
         update_preferences(
             &mut database.connection,
             &paths,
             UpdateAppPreferencesInput {
                 title_language: "chinese".to_string(),
                 motion_level: "full".to_string(),
+                remember_workspace: false,
             },
         )
         .expect("preference should update");
@@ -112,6 +133,11 @@ mod tests {
                 .expect("motion preference should reload")
                 .motion_level,
             "full"
+        );
+        assert!(
+            !get_preferences(&reopened.connection)
+                .expect("workspace preference should reload")
+                .remember_workspace
         );
         drop(reopened);
         fs::remove_dir_all(selected).expect("test root should clean");

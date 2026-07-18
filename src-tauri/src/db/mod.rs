@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::error::AppError;
 
-pub const LATEST_SCHEMA_VERSION: u32 = 6;
+pub const LATEST_SCHEMA_VERSION: u32 = 7;
 const MIGRATIONS: &[(u32, &str, &str)] = &[
     (
         1,
@@ -40,6 +40,11 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
         6,
         "standalone_note_positions",
         include_str!("../../migrations/0006_standalone_note_positions.sql"),
+    ),
+    (
+        7,
+        "workspace_persistence",
+        include_str!("../../migrations/0007_workspace_persistence.sql"),
     ),
 ];
 
@@ -224,7 +229,7 @@ mod tests {
     fn initializes_full_schema_pragmas_and_daily_backup() {
         let (selected, paths) = test_paths("schema");
         let runtime = initialize_database(&paths).expect("database should initialize");
-        assert_eq!(runtime.schema_version, 6);
+        assert_eq!(runtime.schema_version, 7);
         assert!(!runtime.instance_uuid.is_empty());
         let journal: String = runtime
             .connection
@@ -253,6 +258,8 @@ mod tests {
             "paper_relations",
             "graph_nodes",
             "graph_views",
+            "workspace_view_states",
+            "workspace_session_state",
             "search_documents",
             "search_fts",
         ] {
@@ -360,7 +367,7 @@ mod tests {
         drop(legacy);
 
         let runtime = initialize_database(&paths).expect("v2 migration should succeed");
-        assert_eq!(runtime.schema_version, 6);
+        assert_eq!(runtime.schema_version, 7);
         let details: (String, String) = runtime.connection.query_row(
             "SELECT evidence_location, custom_label FROM paper_relations WHERE id = 'relation-1'",
             [],
@@ -402,7 +409,7 @@ mod tests {
         drop(legacy);
 
         let runtime = initialize_database(&paths).expect("v3 migration should succeed");
-        assert_eq!(runtime.schema_version, 6);
+        assert_eq!(runtime.schema_version, 7);
         let indexed: bool = runtime
             .connection
             .query_row(

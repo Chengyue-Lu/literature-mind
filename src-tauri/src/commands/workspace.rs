@@ -1,6 +1,9 @@
 use tauri::State;
 
-use crate::models::workspace::{GraphView, Module, NodePositionInput, Project, ProjectGraph};
+use crate::models::workspace::{
+    GraphView, Module, NodePositionInput, Project, ProjectGraph, WorkspaceSessionState,
+    WorkspaceViewState,
+};
 use crate::services::workspace_service::{self, ModuleInput};
 use crate::state::AppState;
 
@@ -181,6 +184,54 @@ pub fn save_graph_view(
             project_id,
             view,
         )
+    })
+}
+
+#[tauri::command]
+pub fn list_workspace_views(state: State<'_, AppState>) -> Result<Vec<WorkspaceViewState>, String> {
+    state
+        .with_runtime(|runtime| {
+            workspace_service::list_workspace_views(&runtime.database.connection)
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn get_workspace_session(state: State<'_, AppState>) -> Result<WorkspaceSessionState, String> {
+    state
+        .with_runtime(|runtime| {
+            workspace_service::get_workspace_session(&runtime.database.connection)
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn save_workspace_view_state(
+    view: WorkspaceViewState,
+    state: State<'_, AppState>,
+) -> Result<WorkspaceViewState, String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::save_workspace_view_state(&mut runtime.database.connection, &paths, view)
+    })
+}
+
+#[tauri::command]
+pub fn save_workspace_session(
+    session: WorkspaceSessionState,
+    state: State<'_, AppState>,
+) -> Result<WorkspaceSessionState, String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::save_workspace_session(&mut runtime.database.connection, &paths, session)
+    })
+}
+
+#[tauri::command]
+pub fn reset_workspace_persistence(state: State<'_, AppState>) -> Result<(), String> {
+    write_command(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        workspace_service::reset_workspace_persistence(&mut runtime.database.connection, &paths)
     })
 }
 

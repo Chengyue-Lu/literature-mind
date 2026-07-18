@@ -6,11 +6,14 @@ use uuid::Uuid;
 
 use crate::data_root::DataPaths;
 use crate::db::{initialize_database, DatabaseRuntime};
-use crate::models::workspace::{GraphView, NodePositionInput};
+use crate::models::workspace::{
+    GraphView, NodePositionInput, WorkspaceSessionState, WorkspaceViewState,
+};
 
 use super::workspace_service::{
     self, archive_project, create_module, create_project, delete_module, list_modules,
-    list_projects, move_module, save_graph_view, save_node_positions, ModuleInput,
+    list_projects, list_workspace_views, move_module, reset_workspace_persistence, save_graph_view,
+    save_node_positions, save_workspace_session, save_workspace_view_state, ModuleInput,
 };
 
 fn test_runtime(name: &str) -> (std::path::PathBuf, DataPaths, DatabaseRuntime) {
@@ -116,6 +119,78 @@ fn project_module_tree_positions_and_view_persist_after_reopen() {
         .find(|node| node.ref_id == grandchild.id)
         .expect("grandchild node should exist");
     assert_eq!((restored.x, restored.y), (420.0, -120.0));
+    drop(reopened);
+    fs::remove_dir_all(selected).expect("test workspace should clean");
+}
+
+#[test]
+fn layered_view_and_last_workspace_state_persist_and_reset() {
+    let (selected, paths, mut database) = test_runtime("layered-view-state");
+    let project = create_project(
+        &mut database.connection,
+        &paths,
+        "界面恢复项目".to_string(),
+        String::new(),
+    )
+    .expect("project should create");
+    let module = create_module(
+        &mut database.connection,
+        &paths,
+        module_input(&project.id, None, "恢复模块"),
+    )
+    .expect("module should create");
+    let layer_key = format!("module:{}:{}", project.id, module.id);
+    save_workspace_view_state(
+        &mut database.connection,
+        &paths,
+        WorkspaceViewState {
+            layer_key: layer_key.clone(),
+            viewport_x: 186.0,
+            viewport_y: -74.0,
+            zoom: 1.72,
+            show_membership_edges: false,
+            show_relation_labels: true,
+        },
+    )
+    .expect("layer view should save");
+    save_workspace_session(
+        &mut database.connection,
+        &paths,
+        WorkspaceSessionState {
+            level: "module".to_string(),
+            project_id: Some(project.id.clone()),
+            module_id: Some(module.id.clone()),
+            paper_id: None,
+        },
+    )
+    .expect("session should save");
+    drop(database);
+
+    let mut reopened = initialize_database(&paths).expect("database should reopen");
+    let views = list_workspace_views(&reopened.connection).expect("views should list");
+    let restored_view = views
+        .iter()
+        .find(|view| view.layer_key == layer_key)
+        .expect("module view should restore");
+    assert_eq!(restored_view.zoom, 1.72);
+    assert_eq!(restored_view.viewport_x, 186.0);
+    let session = workspace_service::get_workspace_session(&reopened.connection)
+        .expect("session should restore");
+    assert_eq!(session.level, "module");
+    assert_eq!(session.project_id.as_deref(), Some(project.id.as_str()));
+    assert_eq!(session.module_id.as_deref(), Some(module.id.as_str()));
+
+    reset_workspace_persistence(&mut reopened.connection, &paths)
+        .expect("workspace state should reset");
+    assert!(list_workspace_views(&reopened.connection)
+        .expect("views should list after reset")
+        .is_empty());
+    assert_eq!(
+        workspace_service::get_workspace_session(&reopened.connection)
+            .expect("session should read after reset")
+            .level,
+        "universe"
+    );
     drop(reopened);
     fs::remove_dir_all(selected).expect("test workspace should clean");
 }

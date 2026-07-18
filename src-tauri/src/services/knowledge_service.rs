@@ -371,21 +371,38 @@ fn validate_standalone_layer_key(connection: &Connection, layer_key: &str) -> Re
     if layer_key == "universe" {
         return Ok(());
     }
-    let (table, id) = if let Some(id) = layer_key.strip_prefix("project:") {
-        ("projects", id)
-    } else if let Some(id) = layer_key.strip_prefix("module:") {
-        ("modules", id)
+    let exists: bool = if let Some(project_id) = layer_key.strip_prefix("project:") {
+        if project_id.is_empty() {
+            return Err(AppError::Validation("独立笔记层级缺少目标".to_string()));
+        }
+        connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1)",
+            rusqlite::params![project_id],
+            |row| row.get(0),
+        )?
+    } else if let Some(scope) = layer_key.strip_prefix("module:") {
+        let Some((project_id, module_id)) = scope.split_once(':') else {
+            return Err(AppError::Validation("模块层级缺少项目范围".to_string()));
+        };
+        if project_id.is_empty() || module_id.is_empty() || module_id.contains(':') {
+            return Err(AppError::Validation("独立笔记模块层级无效".to_string()));
+        }
+        if module_id == "__unassigned__" {
+            connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1)",
+                rusqlite::params![project_id],
+                |row| row.get(0),
+            )?
+        } else {
+            connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM modules WHERE id = ?1 AND project_id = ?2)",
+                rusqlite::params![module_id, project_id],
+                |row| row.get(0),
+            )?
+        }
     } else {
         return Err(AppError::Validation("未知的独立笔记层级".to_string()));
     };
-    if id.is_empty() {
-        return Err(AppError::Validation("独立笔记层级缺少目标".to_string()));
-    }
-    let exists: bool = connection.query_row(
-        &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id = ?1)"),
-        rusqlite::params![id],
-        |row| row.get(0),
-    )?;
     if !exists {
         return Err(AppError::Validation("独立笔记层级目标不存在".to_string()));
     }

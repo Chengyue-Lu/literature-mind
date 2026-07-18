@@ -75,3 +75,14 @@ export interface NodePositionInput {
   x: number;
   y: number;
 }
+
+export interface WorkspaceViewState extends GraphView {
+  layerKey: string;
+}
+
+export interface WorkspaceSessionState {
+  level: "universe" | "project" | "module" | "paper";
+  projectId: string | null;
+  moduleId: string | null;
+  paperId: string | null;
+}

@@ -91,3 +91,23 @@ pub struct NodePositionInput {
     pub x: f64,
     pub y: f64,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceViewState {
+    pub layer_key: String,
+    pub viewport_x: f64,
+    pub viewport_y: f64,
+    pub zoom: f64,
+    pub show_membership_edges: bool,
+    pub show_relation_labels: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceSessionState {
+    pub level: String,
+    pub project_id: Option<String>,
+    pub module_id: Option<String>,
+    pub paper_id: Option<String>,
+}
