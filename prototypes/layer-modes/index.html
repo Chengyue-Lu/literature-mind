@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>LiteratureMind · 分层显示模式原型</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="prototype-shell">
+      <header class="prototype-header">
+        <div class="brand-lockup">
+          <div class="brand-mark">LM</div>
+          <div>
+            <span class="eyebrow">LITERATUREMIND / VIEW LAB</span>
+            <h1>分层显示模式实验</h1>
+          </div>
+        </div>
+        <div class="prototype-badge"><span></span> MOCK DATA · 不连接正式软件</div>
+      </header>
+
+      <nav class="mode-tabs" aria-label="显示模式原型">
+        <button type="button" data-view="atlas"><span>01</span>项目总览候选</button>
+        <button type="button" data-view="structure"><span>02</span>项目结构树</button>
+        <button type="button" data-view="evidence"><span>03</span>模块证据板</button>
+        <button type="button" data-view="graph"><span>04</span>融合图谱模式</button>
+        <button type="button" data-view="paper"><span>05</span>论文工作台</button>
+      </nav>
+
+      <main id="prototype-root" aria-live="polite"></main>
+
+      <footer class="prototype-footer">
+        <span>本原型只用于比较信息架构与交互方向。</span>
+        <span id="mode-hint">选择上方模式开始评审</span>
+      </footer>
+    </div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
