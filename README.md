@@ -2,12 +2,12 @@
 
 LiteratureMind 是面向 Windows 的本地优先科研文献知识图谱软件。Zotero 仅作为只读元数据和附件来源，所有 LiteratureMind 科研数据保存在用户指定的本地目录。
 
-0.5.0 采用克制型现代化界面：取消自动漂浮和周期闪烁，圆形项目使用轮廓一致的鼠标光效，并在悬浮时强调相连边。工作区默认恢复最后层级，且总层、项目层和模块层分别保存缩放与视野位置，可在设置中关闭或一键重置。
+0.6.0 将单一图谱工作区改为按任务切换的五种视图：首页承接最近项目、笔记与文献；结构树完整展开模块下的标题；证据板按研究角色编排材料；融合图谱保留模块、文献与笔记的关系探索；论文工作台在同一页面完成结构化阅读和编辑。显示大小、信息密度、侧栏状态和最后工作区模式均可持久化。
 
-## Windows 0.5.0
+## Windows 0.6.0
 
 - 便携 EXE：`src-tauri/target/release/literature-mind.exe`
-- 当前用户安装包：`src-tauri/target/release/bundle/nsis/LiteratureMind_0.5.0_x64-setup.exe`
+- 当前用户安装包：`src-tauri/target/release/bundle/nsis/LiteratureMind_0.6.0_x64-setup.exe`
 - 安装与数据目录说明：`docs/INSTALLATION.md`
 
 ## 本地开发
@@ -46,3 +46,4 @@ pnpm tauri dev
 - `docs/UX_0.3.0.md`：动效系统、结构化论文聚焦和层级独立笔记
 - `docs/UX_0.4.0.md`：连接目标筛选、分层笔记位置和动效偏好
 - `docs/UX_0.5.0.md`：鼠标驱动光效、现代化界面和工作区恢复
+- `docs/UX_0.6.0.md`：多视图研究工作区、论文工作台与显示密度

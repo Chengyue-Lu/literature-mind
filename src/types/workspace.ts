@@ -41,6 +41,7 @@ export interface GraphNode {
   sourceState: string | null;
   hasPdf: boolean;
   inMultipleProjects: boolean;
+  projectRole?: string;
 }
 
 export interface GraphEdge {

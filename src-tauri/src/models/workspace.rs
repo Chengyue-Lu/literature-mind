@@ -49,6 +49,7 @@ pub struct GraphNode {
     pub source_state: Option<String>,
     pub has_pdf: bool,
     pub in_multiple_projects: bool,
+    pub project_role: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

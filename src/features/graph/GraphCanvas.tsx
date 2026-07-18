@@ -32,8 +32,6 @@ interface GraphCanvasProps {
   onSaveView: (view: GraphView) => Promise<ProjectGraph>;
   onAutoArrange: () => Promise<ProjectGraph>;
   onRemovePaper: (paperId: string) => Promise<void>;
-  externalExpanded: boolean;
-  onToggleExternal: (expanded: boolean) => Promise<void>;
   onOpenDetails: (paperId: string) => void;
   onCreateRelation: (paperId: string) => void;
   onCreateRelationBetween: (sourcePaperId: string, targetPaperId: string) => void;
@@ -48,28 +46,33 @@ type ContextMenuState =
 
 function cytoscapeStyle(motionLevel: MotionLevel): cytoscape.StylesheetJson {
   const transitionDuration = motionLevel === "off" ? 0 : motionLevel === "subtle" ? 100 : 150;
+  const dataNumber = (field: string) => `data(${field})` as unknown as number;
   return [
   {
     selector: "node",
     style: {
       label: "data(displayLabel)",
+      "text-opacity": 0,
       color: "#d5dadd",
       "font-family": "Segoe UI, Microsoft YaHei UI, sans-serif",
       "font-size": 10,
       "text-wrap": "wrap",
       "text-max-width": "150px",
-      "text-valign": "center",
+      "text-valign": "top",
       "text-halign": "center",
-      "background-color": "#252b2e",
+      "text-margin-y": -10,
+      "background-color": "data(color)",
+      "background-opacity": dataNumber("nodeOpacity"),
       "border-color": "#69737a",
       "border-width": 1,
-      width: "data(nodeWidth)",
-      height: "data(nodeHeight)",
+      width: "data(nodeSize)",
+      height: "data(nodeSize)",
       "overlay-opacity": 0,
       "overlay-shape": "round-rectangle",
-      "underlay-opacity": 0,
-      "underlay-padding": 8,
-      "underlay-shape": "round-rectangle",
+      "underlay-color": "data(color)",
+      "underlay-opacity": dataNumber("glowOpacity"),
+      "underlay-padding": 10,
+      "underlay-shape": "ellipse",
       "transition-property": "width height background-color background-opacity border-color border-width underlay-opacity underlay-padding opacity",
       "transition-duration": transitionDuration,
       "transition-timing-function": "ease-out",
@@ -88,11 +91,12 @@ function cytoscapeStyle(motionLevel: MotionLevel): cytoscape.StylesheetJson {
   {
     selector: 'node[nodeType = "module"]',
     style: {
-      shape: "round-rectangle",
-      "background-color": "data(color)",
-      "background-opacity": 0.24,
-      "border-color": "data(color)",
-      "border-width": 2,
+      shape: "ellipse",
+      "background-color": "#a98ad7",
+      "background-opacity": dataNumber("nodeOpacity"),
+      "border-color": "#d7c1ef",
+      "border-width": 3,
+      "border-style": "double",
     },
   },
   {
@@ -111,10 +115,10 @@ function cytoscapeStyle(motionLevel: MotionLevel): cytoscape.StylesheetJson {
   {
     selector: 'node[nodeType = "paper"]',
     style: {
-      shape: "round-rectangle",
-      "background-color": "#22282b",
-      "border-color": "data(color)",
-      "border-width": "data(borderWidth)",
+      shape: "ellipse",
+      "background-color": "#75c8a0",
+      "border-color": "#b6e3ca",
+      "border-width": dataNumber("borderWidth"),
       "font-size": 9,
       "text-max-width": "148px",
     },
@@ -134,10 +138,10 @@ function cytoscapeStyle(motionLevel: MotionLevel): cytoscape.StylesheetJson {
   {
     selector: 'node[nodeType = "standalone_note"]',
     style: {
-      shape: "round-rectangle",
-      "background-color": "#312b3d",
-      "background-opacity": 0.9,
-      "border-color": "#b394cc",
+      shape: "ellipse",
+      "background-color": "#e0ad62",
+      "background-opacity": dataNumber("nodeOpacity"),
+      "border-color": "#f0d09c",
       "border-width": 1.5,
       "font-size": 9,
       "text-max-width": "148px",
@@ -160,10 +164,6 @@ function cytoscapeStyle(motionLevel: MotionLevel): cytoscape.StylesheetJson {
     style: { "background-color": "#243029" },
   },
   {
-    selector: 'node[nodeType = "paper"][inMultipleProjects = 1]',
-    style: { "border-style": "double" },
-  },
-  {
     selector: 'node[nodeType = "paper"][sourceMissing = 1]',
     style: { "border-color": "#d48d84", "border-style": "dashed", opacity: 0.72 },
   },
@@ -178,6 +178,7 @@ function cytoscapeStyle(motionLevel: MotionLevel): cytoscape.StylesheetJson {
       "underlay-opacity": 0.14,
       "underlay-padding": 11,
       "z-index": 20,
+      "text-opacity": 1,
     },
   },
   {
@@ -198,8 +199,10 @@ function cytoscapeStyle(motionLevel: MotionLevel): cytoscape.StylesheetJson {
       "underlay-opacity": 0.18,
       "underlay-padding": 10,
       "border-color": "#c4e0cb",
+      "text-opacity": 1,
     },
   },
+  { selector: "node.is-label-visible", style: { "text-opacity": 1 } },
   {
     selector: 'node[nodeType = "project"][universe = 1]:selected',
     style: {
@@ -289,6 +292,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [undoPositions, setUndoPositions] = useState<NodePositionInput[] | null>(null);
   const [connectionMode, setConnectionMode] = useState(false);
+  const [showLabels, setShowLabels] = useState(false);
   const [renderedZoom, setRenderedZoom] = useState(props.graph.view.zoom);
   const [transitioning, setTransitioning] = useState(false);
 
@@ -571,6 +575,12 @@ export function GraphCanvas(props: GraphCanvasProps) {
     node.select();
   }, [props.selectedRefId, props.graph]);
 
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.nodes().toggleClass("is-label-visible", showLabels);
+  }, [props.graph, showLabels]);
+
   const autoArrange = async () => {
     setUndoPositions(
       props.graph.nodes
@@ -622,11 +632,12 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <span>{Math.round(renderedZoom * 100)}%</span>
         <button type="button" title="放大" onClick={() => adjustZoom(0.14)}>+</button>
         <button type="button" onClick={centerVisible}>居中</button>
+        <button type="button" className={showLabels ? "is-active" : ""} onClick={() => setShowLabels((current) => !current)}>名称：{showLabels ? "开" : "关"}</button>
         <details className="graph-more">
           <summary>更多</summary>
           <div className="graph-more-panel">
             <div className="graph-more-actions">
-              <button type="button" disabled={props.externalExpanded} title={props.externalExpanded ? "关闭外部关联后可整理" : undefined} onClick={() => void autoArrange()}>一次性整理</button>
+              <button type="button" onClick={() => void autoArrange()}>一次性整理</button>
               <button type="button" disabled={!undoPositions} onClick={() => void undoArrange()}>撤销整理</button>
               <button
                 type="button"
@@ -665,10 +676,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
               <span>显示关系标签</span>
               <input type="checkbox" checked={props.graph.view.showRelationLabels} onChange={(event) => void setViewport({ showRelationLabels: event.target.checked })} />
             </label>
-            <label className="graph-filter">
-              <span>显示外部关联</span>
-              <input type="checkbox" checked={props.externalExpanded} onChange={(event) => void props.onToggleExternal(event.target.checked)} />
-            </label>
           </div>
         </details>
       </div>
@@ -706,7 +713,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
               )}
               {contextMenu.node.nodeType === "paper" ? (
                 <>
-                  <button type="button" onClick={() => { props.onOpenDetails(contextMenu.node.refId); setContextMenu(null); }}>打开完整详情</button>
+                  <button type="button" onClick={() => { props.onOpenDetails(contextMenu.node.refId); setContextMenu(null); }}>打开论文工作台</button>
                   <button type="button" disabled={!contextMenu.node.hasPdf} onClick={() => void props.onOpenPdf(contextMenu.node.refId)}>打开 PDF</button>
                   <button type="button" onClick={() => setContextMenu(null)}>调整重要度（右侧）</button>
                   <button type="button" onClick={() => setContextMenu(null)}>移动到模块（右侧）</button>

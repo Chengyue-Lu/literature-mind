@@ -368,6 +368,7 @@ pub fn list_external_nodes(
                     source_state: Some(source_state),
                     has_pdf,
                     in_multiple_projects: multi,
+                    project_role: String::new(),
                 }
             },
         )

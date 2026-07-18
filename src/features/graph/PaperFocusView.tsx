@@ -7,11 +7,15 @@ interface PaperFocusViewProps {
   notes: Note[];
   linkedStandaloneNotes: StandaloneNote[];
   hasPdf: boolean;
-  onOpenDetails: () => void;
   onOpenPdf: () => void;
   onCreateLinkedNote: () => void;
   onOpenStandaloneNote: (id: string) => void;
   onClearSelection: () => void;
+  onOpenKnowledge: () => void;
+  onOpenNotes: () => void;
+  onOpenRelations: () => void;
+  onOpenProjects: () => void;
+  onOpenSource: () => void;
 }
 
 const ENTRY_LABELS: Record<string, string> = {
@@ -49,11 +53,15 @@ export function PaperFocusView({
   notes,
   linkedStandaloneNotes,
   hasPdf,
-  onOpenDetails,
   onOpenPdf,
   onCreateLinkedNote,
   onOpenStandaloneNote,
   onClearSelection,
+  onOpenKnowledge,
+  onOpenNotes,
+  onOpenRelations,
+  onOpenProjects,
+  onOpenSource,
 }: PaperFocusViewProps) {
   const conclusions = entries.filter((entry) => entry.entryType === "conclusion");
   const methods = entries.filter((entry) => ["method", "data", "reference_idea"].includes(entry.entryType));
@@ -70,15 +78,15 @@ export function PaperFocusView({
           <p>{[info?.creatorsDisplay, info?.year, info?.publicationTitle].filter(Boolean).join(" · ") || "作者、年份与出版来源尚未记录"}</p>
         </div>
         <div className="paper-focus-actions">
-          <button type="button" onClick={onOpenDetails}>完整详情</button>
           <button className="secondary" type="button" disabled={!hasPdf} onClick={onOpenPdf}>打开 PDF</button>
-          <button className="secondary" type="button" onClick={onCreateLinkedNote}>+ 关联独立笔记</button>
+          <button type="button" onClick={onOpenKnowledge}>+ 记录结论</button>
+          <button className="secondary" type="button" onClick={onCreateLinkedNote}>关联独立笔记</button>
         </div>
       </header>
 
       <div className="paper-focus-grid">
         <section className="paper-focus-card paper-focus-meta">
-          <div className="paper-focus-card-title"><span>01</span><h2>论文信息</h2></div>
+          <div className="paper-focus-card-title"><span>01</span><h2>论文信息</h2><button type="button" onClick={onOpenSource}>来源与附件</button></div>
           <dl>
             <div><dt>期刊 / 会议</dt><dd>{info?.publicationTitle || "—"}</dd></div>
             <div><dt>年份</dt><dd>{info?.year ?? "—"}</dd></div>
@@ -95,7 +103,7 @@ export function PaperFocusView({
         </section>
 
         <section className="paper-focus-card is-accent">
-          <div className="paper-focus-card-title"><span>03</span><h2>核心结论</h2><small>{conclusions.length}</small></div>
+          <div className="paper-focus-card-title"><span>03</span><h2>核心结论</h2><small>{conclusions.length}</small><button type="button" onClick={onOpenKnowledge}>编辑</button></div>
           <EntryList entries={conclusions} empty="结论框已预留；当前尚未记录关键结论。" />
         </section>
 
@@ -110,13 +118,18 @@ export function PaperFocusView({
         </section>
 
         <section className="paper-focus-card">
-          <div className="paper-focus-card-title"><span>06</span><h2>论文笔记</h2><small>{notes.length}</small></div>
+          <div className="paper-focus-card-title"><span>06</span><h2>论文笔记</h2><small>{notes.length}</small><button type="button" onClick={onOpenNotes}>编辑</button></div>
           {notes.length ? <div className="paper-focus-list">{notes.map((note) => <article key={note.id}><strong>{note.title}</strong><p>{compactMarkdown(note.contentMd) || "空笔记"}</p></article>)}</div> : <p className="paper-focus-empty">论文笔记框已预留；当前没有本地笔记。</p>}
         </section>
 
         <section className="paper-focus-card is-linked">
           <div className="paper-focus-card-title"><span>07</span><h2>关联独立笔记</h2><small>{linkedStandaloneNotes.length}</small></div>
           {linkedStandaloneNotes.length ? <div className="paper-focus-list">{linkedStandaloneNotes.map((note) => <button className="paper-focus-note-link" key={note.id} type="button" onClick={() => onOpenStandaloneNote(note.id)}><strong>{note.title}</strong><span>{compactMarkdown(note.contentMd) || "空笔记"}</span></button>)}</div> : <p className="paper-focus-empty">尚无独立笔记连接到这篇论文。</p>}
+        </section>
+
+        <section className="paper-focus-card paper-focus-tools">
+          <div className="paper-focus-card-title"><span>08</span><h2>工作台工具</h2></div>
+          <div><button type="button" onClick={onOpenRelations}>局部关系</button><button type="button" onClick={onOpenProjects}>项目与模块归属</button><button type="button" onClick={onOpenSource}>Zotero 来源与附件</button></div>
         </section>
       </div>
     </section>

@@ -31,11 +31,30 @@ pub fn get_preferences(connection: &Connection) -> Result<AppPreferences, AppErr
         .optional()?
         .map(|value| value != "0")
         .unwrap_or(true);
+    let ui_scale = read_preference(connection, "ui_scale", "100")?;
+    let ui_density = read_preference(connection, "ui_density", "balanced")?;
+    let sidebar_collapsed = read_preference(connection, "sidebar_collapsed", "0")? != "0";
+    let workspace_mode = read_preference(connection, "workspace_mode", "home")?;
     Ok(AppPreferences {
         title_language,
         motion_level,
         remember_workspace,
+        ui_scale,
+        ui_density,
+        sidebar_collapsed,
+        workspace_mode,
     })
+}
+
+fn read_preference(connection: &Connection, key: &str, fallback: &str) -> Result<String, AppError> {
+    Ok(connection
+        .query_row(
+            "SELECT value FROM app_meta WHERE key = ?1",
+            params![key],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .unwrap_or_else(|| fallback.to_string()))
 }
 
 pub fn update_preferences(
@@ -52,6 +71,25 @@ pub fn update_preferences(
         return Err(AppError::Validation(
             "动效级别必须为 off、subtle 或 full".to_string(),
         ));
+    }
+    if !matches!(input.ui_scale.as_str(), "90" | "100" | "110" | "125") {
+        return Err(AppError::Validation(
+            "界面大小必须为 90、100、110 或 125".to_string(),
+        ));
+    }
+    if !matches!(
+        input.ui_density.as_str(),
+        "compact" | "balanced" | "comfortable"
+    ) {
+        return Err(AppError::Validation(
+            "信息密度必须为 compact、balanced 或 comfortable".to_string(),
+        ));
+    }
+    if !matches!(
+        input.workspace_mode.as_str(),
+        "home" | "structure" | "evidence" | "graph" | "paper"
+    ) {
+        return Err(AppError::Validation("工作区显示模式无效".to_string()));
     }
     prepare_write(connection, paths)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -70,6 +108,21 @@ pub fn update_preferences(
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         params![if input.remember_workspace { "1" } else { "0" }],
     )?;
+    for (key, value) in [
+        ("ui_scale", input.ui_scale.as_str()),
+        ("ui_density", input.ui_density.as_str()),
+        (
+            "sidebar_collapsed",
+            if input.sidebar_collapsed { "1" } else { "0" },
+        ),
+        ("workspace_mode", input.workspace_mode.as_str()),
+    ] {
+        transaction.execute(
+            "INSERT INTO app_meta(key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+    }
     transaction.commit()?;
     get_preferences(connection)
 }
@@ -117,6 +170,10 @@ mod tests {
                 title_language: "chinese".to_string(),
                 motion_level: "full".to_string(),
                 remember_workspace: false,
+                ui_scale: "125".to_string(),
+                ui_density: "comfortable".to_string(),
+                sidebar_collapsed: true,
+                workspace_mode: "graph".to_string(),
             },
         )
         .expect("preference should update");
@@ -139,6 +196,12 @@ mod tests {
                 .expect("workspace preference should reload")
                 .remember_workspace
         );
+        let display =
+            get_preferences(&reopened.connection).expect("display preferences should reload");
+        assert_eq!(display.ui_scale, "125");
+        assert_eq!(display.ui_density, "comfortable");
+        assert!(display.sidebar_collapsed);
+        assert_eq!(display.workspace_mode, "graph");
         drop(reopened);
         fs::remove_dir_all(selected).expect("test root should clean");
     }

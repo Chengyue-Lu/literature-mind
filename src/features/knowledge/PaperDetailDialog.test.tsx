@@ -14,6 +14,7 @@ vi.mock("./knowledgeApi", () => ({
     updatePaperProject: vi.fn(),
     listEntries: vi.fn(),
     listNotes: vi.fn(),
+    listStandaloneNotes: vi.fn(),
     createEntry: vi.fn(),
     updateEntry: vi.fn(),
     deleteEntry: vi.fn(),
@@ -81,6 +82,7 @@ beforeEach(() => {
   vi.mocked(knowledgeApi.getPaperInfo).mockResolvedValue(info);
   vi.mocked(knowledgeApi.listEntries).mockResolvedValue([]);
   vi.mocked(knowledgeApi.listNotes).mockResolvedValue([note]);
+  vi.mocked(knowledgeApi.listStandaloneNotes).mockResolvedValue([]);
   vi.mocked(knowledgeApi.listPaperProjects).mockResolvedValue([]);
   vi.mocked(workspaceApi.listModules).mockResolvedValue([]);
   vi.mocked(knowledgeApi.updateNote).mockImplementation(async (_id, parentNoteId, title, contentMd) => ({
@@ -100,7 +102,7 @@ test("renders Markdown and basic math without enabling raw HTML", () => {
 });
 
 test("shows raw Extra and final values in the read-only field mapping test", async () => {
-  render(<PaperDetailDialog paperId="paper-1" currentProjectId="project-1" onClose={vi.fn()} onGraphChanged={vi.fn()} onNavigateRelation={vi.fn()} />);
+  render(<PaperDetailDialog paperId="paper-1" currentProjectId="project-1" initialTab="info" onClose={vi.fn()} onGraphChanged={vi.fn()} onNavigateRelation={vi.fn()} onCreateLinkedNote={vi.fn()} onOpenStandaloneNote={vi.fn()} />);
   await screen.findByRole("heading", { name: "测试文献" });
   fireEvent.click(screen.getByText("字段映射测试（只读）"));
   expect(screen.getAllByText("IF: 5.2", { exact: false }).length).toBeGreaterThanOrEqual(1);
@@ -109,10 +111,9 @@ test("shows raw Extra and final values in the read-only field mapping test", asy
 });
 
 test("autosaves local notes after 600 ms and keeps Zotero notes read-only", async () => {
-  render(<PaperDetailDialog paperId="paper-1" currentProjectId="project-1" onClose={vi.fn()} onGraphChanged={vi.fn()} onNavigateRelation={vi.fn()} />);
+  render(<PaperDetailDialog paperId="paper-1" currentProjectId="project-1" initialTab="notes" onClose={vi.fn()} onGraphChanged={vi.fn()} onNavigateRelation={vi.fn()} onCreateLinkedNote={vi.fn()} onOpenStandaloneNote={vi.fn()} />);
 
   await screen.findByRole("heading", { name: "测试文献" });
-  fireEvent.click(screen.getByRole("button", { name: "笔记" }));
   const editor = await screen.findByPlaceholderText("Markdown；公式示例：$E=mc^2$");
   fireEvent.change(editor, { target: { value: "自动保存的新内容" } });
 
@@ -149,6 +150,8 @@ test("opens the exact knowledge entry requested by a search result", async () =>
       onClose={vi.fn()}
       onGraphChanged={vi.fn()}
       onNavigateRelation={vi.fn()}
+      onCreateLinkedNote={vi.fn()}
+      onOpenStandaloneNote={vi.fn()}
     />,
   );
 
@@ -167,9 +170,8 @@ test("lists every project membership and edits only the current project", async 
     id: "module-1", projectId: "project-1", parentId: null, name: "方法模块",
     description: "", colorKey: "sage", sortOrder: 0, createdAt: "now", updatedAt: "now",
   }]);
-  render(<PaperDetailDialog paperId="paper-1" currentProjectId="project-1" onClose={vi.fn()} onGraphChanged={vi.fn()} onNavigateRelation={vi.fn()} />);
+  render(<PaperDetailDialog paperId="paper-1" currentProjectId="project-1" initialTab="projects" onClose={vi.fn()} onGraphChanged={vi.fn()} onNavigateRelation={vi.fn()} onCreateLinkedNote={vi.fn()} onOpenStandaloneNote={vi.fn()} />);
   await screen.findByRole("heading", { name: "测试文献" });
-  fireEvent.click(screen.getByRole("button", { name: "项目" }));
   expect(await screen.findByText("当前项目", { selector: "strong" })).toBeInTheDocument();
   expect(screen.getByText("其他项目", { selector: "strong" })).toBeInTheDocument();
   const importance = screen.getAllByLabelText("重要度")[0]!;

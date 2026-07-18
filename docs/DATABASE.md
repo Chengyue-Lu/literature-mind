@@ -11,7 +11,7 @@ PRAGMA synchronous = NORMAL;
 PRAGMA busy_timeout = 5000;
 ```
 
-所有 migration 和元数据修改使用 IMMEDIATE 事务；schema 只允许前向迁移；迁移前用 SQLite Backup API 创建并校验备份。当前主模型已包含 `app_meta`（标题语言、动效级别与工作区恢复偏好）、`migration_history`、项目、模块、文献、作者、附件、Zotero 笔记、项目关联、关键条目、多级笔记、带层级归属的独立笔记、`standalone_note_links` 多目标连接、`standalone_note_positions` 分层坐标、人工关系、图谱节点位置、`workspace_view_states` 分层视口、`workspace_session_state` 最后层级和搜索文档表。
+所有 migration 和元数据修改使用 IMMEDIATE 事务；schema 只允许前向迁移；迁移前用 SQLite Backup API 创建并校验备份。当前主模型已包含 `app_meta`（标题语言、动效级别、工作区恢复、显示大小、信息密度、侧栏和最后视图偏好）、`migration_history`、项目、模块、文献、作者、附件、Zotero 笔记、项目关联、关键条目、多级笔记、带层级归属的独立笔记、`standalone_note_links` 多目标连接、`standalone_note_positions` 分层坐标、人工关系、图谱节点位置、`workspace_view_states` 分层视口、`workspace_session_state` 最后层级和搜索文档表。
 
 FTS5 使用 external-content 结构：源实体（包括独立笔记）trigger 维护 `search_documents`，文档 trigger 再维护 `search_fts`。长度不少于 3 字符使用 trigram MATCH，1–2 字符在受限范围内回退 LIKE，不索引附件或 PDF 正文。
 

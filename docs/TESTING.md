@@ -167,3 +167,14 @@ Rust 覆盖：Zotero key 校验与路径注入拒绝、Collection 层级、Extra
 - 高 DPI 原生窗口复核三栏布局、紧凑顶部栏、设置侧栏默认勾选“恢复上次工作区”和“重置层级与视野位置”入口均正常。
 - 正式 release EXE 为 15,207,424 byte，SHA-256 为 `BE3EC3739467F181DB7681F06480EC46A8BC1AEAFF96BE011276C2A8E61FFD22`；current-user NSIS 安装包为 5,166,071 byte，SHA-256 为 `8877A932500889187F11A1567089D73338A9E6EE378E5AF3B94DE58826B7DF21`。
 - 清理 0.4.0 安装包、本轮隔离 smoke 数据、截图和临时 seed 构建产物；发布目录只保留 0.5.0 安装包。
+
+## 0.6.0 多视图工作区验证
+
+- Rust 55 个测试全部通过；偏好持久化测试覆盖显示大小、信息密度、侧栏折叠和最后工作区模式，项目图查询继续通过真实仓储集成测试。
+- Vitest：9 个文件、21 个测试通过；TypeScript strict、Vite production build、Rust fmt 与严格 Clippy 均通过。
+- 完整 Tauri/NSIS 构建通过；主入口为 277.60 kB / gzip 85.06 kB，论文工作台与 Cytoscape 继续按需拆分。
+- 在 200% Windows 高 DPI 下安装并启动正式包，实操首页、项目结构、模块证据板、融合图谱和论文工作台；应用窗口持续可响应。
+- 原生复核发现并修正侧栏折叠按钮和窄画布内容触发的横向滚动；项目结构在窄画布自动改为纵向编排，证据板保持两列/单列自适应。
+- 正常关闭并覆盖安装后，最后论文/项目视图可恢复；既有数据根定位文件与 schema v7 数据保持不变。
+- release EXE 为 15,248,384 byte，SHA-256 为 `7EEE151D1DD5224448CE3C8405F9E8EE6EA74DAE93CCF9321CC1AEE22A7866EB`；current-user NSIS 安装包为 5,172,393 byte，SHA-256 为 `C83FDCBEA0080954A6857B81FA5CABB7BC15597A48700F8DBAE26AC231123A6D`。
+- 旧 0.5.0 安装包已清理，发布目录只保留 0.6.0 安装包；复核截图仅保存在被忽略的 `target` 目录。

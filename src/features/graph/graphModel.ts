@@ -93,6 +93,7 @@ export function projectUniverseGraph(projects: Project[]): ProjectGraph {
       sourceState: null,
       hasPdf: false,
       inMultipleProjects: false,
+      projectRole: "",
     };
   });
   return {
@@ -139,6 +140,7 @@ function unassignedModule(graph: ProjectGraph): GraphNode {
     sourceState: null,
     hasPdf: false,
     inMultipleProjects: false,
+    projectRole: "",
   };
 }
 
@@ -243,6 +245,7 @@ export function graphForHierarchy(
       sourceState: null,
       hasPdf: false,
       inMultipleProjects: false,
+      projectRole: "",
     }));
     const nodes = radial(
       [{ ...paper, pinned: true }, ...factNodes.map((node) => ({ ...node, pinned: true })), ...promoted],
@@ -265,6 +268,16 @@ export function graphForHierarchy(
   return { ...graph, nodes: [], edges: [], view: baseView };
 }
 
+export function projectFusionGraph(graph: ProjectGraph): ProjectGraph {
+  const nodes = graph.nodes.filter((node) => node.nodeType === "module" || node.nodeType === "paper");
+  const ids = new Set(nodes.map((node) => node.refId));
+  return {
+    ...graph,
+    nodes,
+    edges: graph.edges.filter((edge) => ids.has(edge.sourceRefId) && ids.has(edge.targetRefId)),
+  };
+}
+
 export function addStandaloneNotesToGraph(
   graph: ProjectGraph,
   level: WorkspaceLevel,
@@ -277,7 +290,7 @@ export function addStandaloneNotesToGraph(
   const scoped = notes.filter((note) => {
     const linksVisibleBlock = note.links.some((link) => baseVisibleIds.has(link.targetRefId));
     if (level === "universe") return (note.projectId === null && note.moduleId === null) || linksVisibleBlock;
-    if (level === "project") return note.projectId === projectId && (note.moduleId === null || linksVisibleBlock);
+    if (level === "project") return note.projectId === projectId || linksVisibleBlock;
     if (level === "module") return note.projectId === projectId && (note.moduleId === moduleId || linksVisibleBlock);
     return false;
   });
@@ -306,6 +319,7 @@ export function addStandaloneNotesToGraph(
     sourceState: null,
     hasPdf: false,
     inMultipleProjects: false,
+    projectRole: "",
   });
   });
   const visibleIds = new Set([...graph.nodes.map((node) => node.refId), ...noteNodes.map((node) => node.refId)]);
@@ -329,19 +343,23 @@ export function graphElements(
   titleLanguage: TitleLanguage = "english",
   motionLevel: MotionLevel = "subtle",
 ): cytoscape.ElementDefinition[] {
+  const degree = new Map(graph.nodes.map((node) => [node.refId, 0]));
+  for (const edge of graph.edges) {
+    degree.set(edge.sourceRefId, (degree.get(edge.sourceRefId) ?? 0) + 1);
+    degree.set(edge.targetRefId, (degree.get(edge.targetRefId) ?? 0) + 1);
+  }
+  const maxDegree = Math.max(1, ...degree.values());
   const nodes: cytoscape.ElementDefinition[] = graph.nodes.map((node) => {
     const flags = node.nodeType === "paper"
-      ? [node.hasPdf ? "PDF" : "", node.inMultipleProjects ? "MULTI" : "", node.sourceState && node.sourceState !== "available" ? "⚠" : ""].filter(Boolean).join(" · ")
+      ? [node.hasPdf ? "PDF" : "", node.sourceState && node.sourceState !== "available" ? "⚠" : ""].filter(Boolean).join(" · ")
       : "";
     const label = paperDisplayLabel(node, titleLanguage);
     const compact = label.split("\n")[0] ?? label;
-    const dimensions = node.nodeType === "project"
-      ? graph.projectId === "__universe__" ? { width: 172, height: 172 } : { width: 214, height: 86 }
-      : node.nodeType === "module" ? { width: 154, height: 62 }
-        : node.nodeType === "paper" ? { width: 176 + (node.importance ?? 3) * 10, height: 70 + (node.importance ?? 3) * 5 }
-          : node.nodeType === "knowledge" ? { width: node.refId.startsWith("paper-fact:") ? 174 : 148, height: 48 }
-            : node.nodeType === "standalone_note" ? { width: 174, height: 62 }
-              : { width: 96, height: 96 };
+    const nodeSize = node.nodeType === "module" ? 72
+      : node.nodeType === "paper" ? 34 + (node.importance ?? 3) * 8
+        : node.nodeType === "standalone_note" ? 46
+          : node.nodeType === "project" ? 84 : 42;
+    const relation = (degree.get(node.refId) ?? 0) / maxDegree;
     const hoverScale = motionLevel === "off" ? 1 : motionLevel === "subtle" ? 1.025 : 1.055;
     return ({
     group: "nodes",
@@ -353,10 +371,13 @@ export function graphElements(
       displayLabel: flags ? `${label}\n${flags}` : label,
       fullLabel: flags ? `${label}\n${flags}` : label,
       compactLabel: flags ? `${compact}\n${flags}` : compact,
-      nodeWidth: dimensions.width,
-      nodeHeight: dimensions.height,
-      hoverWidth: Math.round(dimensions.width * hoverScale),
-      hoverHeight: Math.round(dimensions.height * hoverScale),
+      nodeSize,
+      nodeWidth: nodeSize,
+      nodeHeight: nodeSize,
+      hoverWidth: Math.round(nodeSize * hoverScale),
+      hoverHeight: Math.round(nodeSize * hoverScale),
+      nodeOpacity: 0.58 + relation * 0.4,
+      glowOpacity: 0.04 + relation * 0.16,
       borderWidth: node.nodeType === "paper" ? 1 + (node.readingLevel ?? 0) : 1,
       color: nodeColor(node),
       hasPdf: node.hasPdf ? 1 : 0,

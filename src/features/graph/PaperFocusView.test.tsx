@@ -21,11 +21,15 @@ test("paper focus lays out conclusions and linked notes while keeping empty sect
     notes={[]}
     linkedStandaloneNotes={[linked]}
     hasPdf={false}
-    onOpenDetails={vi.fn()}
     onOpenPdf={vi.fn()}
     onCreateLinkedNote={vi.fn()}
     onOpenStandaloneNote={vi.fn()}
     onClearSelection={vi.fn()}
+    onOpenKnowledge={vi.fn()}
+    onOpenNotes={vi.fn()}
+    onOpenRelations={vi.fn()}
+    onOpenProjects={vi.fn()}
+    onOpenSource={vi.fn()}
   />);
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("论文中文标题");
   expect(screen.getByText("主要结论")).toBeInTheDocument();

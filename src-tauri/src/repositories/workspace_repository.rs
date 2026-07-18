@@ -117,7 +117,7 @@ pub fn get_project_graph(
             'project', p.id, p.name, NULL,
             COALESCE(g.x, 0), COALESCE(g.y, 0),
             COALESCE(g.pinned, 1), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0),
-            NULL, NULL, '', '', NULL, 0, 0, '', ''
+            NULL, NULL, '', '', NULL, 0, 0, '', '', ''
          FROM projects p
          LEFT JOIN graph_nodes g
            ON g.project_id = p.id AND g.node_type = 'project' AND g.node_ref_id = p.id
@@ -127,7 +127,7 @@ pub fn get_project_graph(
             'module', m.id, m.name, COALESCE(m.parent_id, m.project_id),
             COALESCE(g.x, 0), COALESCE(g.y, 0),
             COALESCE(g.pinned, 0), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0),
-            NULL, NULL, m.color_key, '', NULL, 0, 0, '', ''
+            NULL, NULL, m.color_key, '', NULL, 0, 0, '', '', ''
          FROM modules m
          LEFT JOIN graph_nodes g
            ON g.project_id = m.project_id AND g.node_type = 'module'
@@ -160,7 +160,7 @@ pub fn get_project_graph(
             EXISTS(SELECT 1 FROM attachments a
                    WHERE a.paper_id = p.id AND a.content_type = 'application/pdf'),
             (SELECT COUNT(*) FROM project_papers all_pp WHERE all_pp.paper_id = p.id) > 1,
-            p.title, p.extra_raw
+            pp.project_role, p.title, p.extra_raw
          FROM project_papers pp
          JOIN papers p ON p.id = pp.paper_id
          LEFT JOIN graph_nodes g
@@ -175,7 +175,7 @@ pub fn get_project_graph(
             ke.paper_id,
             COALESCE(g.x, 0), COALESCE(g.y, 0),
             COALESCE(g.pinned, 0), COALESCE(g.collapsed, 0), COALESCE(g.hidden, 0),
-            NULL, NULL, '', '', NULL, 0, 0, '', ''
+            NULL, NULL, '', '', NULL, 0, 0, '', '', ''
          FROM knowledge_entries ke
          JOIN project_papers pp ON pp.paper_id = ke.paper_id
          LEFT JOIN graph_nodes g
@@ -186,8 +186,8 @@ pub fn get_project_graph(
     )?;
     let nodes = statement
         .query_map(params![project_id], |row| {
-            let title: String = row.get(16)?;
-            let extra_raw: String = row.get(17)?;
+            let title: String = row.get(17)?;
+            let extra_raw: String = row.get(18)?;
             Ok(GraphNode {
                 node_type: row.get(0)?,
                 ref_id: row.get(1)?,
@@ -217,6 +217,7 @@ pub fn get_project_graph(
                 source_state: row.get(13)?,
                 has_pdf: row.get::<_, i64>(14)? != 0,
                 in_multiple_projects: row.get::<_, i64>(15)? != 0,
+                project_role: row.get(16)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;

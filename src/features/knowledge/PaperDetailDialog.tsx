@@ -6,10 +6,12 @@ import type {
   Note,
   PaperInfo,
   PaperProjectMembership,
+  StandaloneNote,
 } from "../../types/knowledge";
 import type { RebindCandidate } from "../../types/sync";
 import type { ResearchModule } from "../../types/workspace";
 import { libraryApi } from "../library/libraryApi";
+import { PaperFocusView } from "../graph/PaperFocusView";
 import { syncApi } from "../library/syncApi";
 import { RelationsPanel } from "../relations/RelationsPanel";
 import { workspaceApi } from "../projects/workspaceApi";
@@ -17,7 +19,7 @@ import { toErrorMessage } from "../zotero/probeApi";
 import { knowledgeApi } from "./knowledgeApi";
 import { MarkdownPreview } from "./MarkdownPreview";
 
-export type DetailTab = "info" | "knowledge" | "notes" | "relations" | "projects";
+export type DetailTab = "overview" | "info" | "knowledge" | "notes" | "relations" | "projects";
 type Flush = () => Promise<void>;
 
 const ENTRY_LABELS: Record<KnowledgeEntryType, string> = {
@@ -38,12 +40,16 @@ interface PaperDetailDialogProps {
   onClose: () => void;
   onGraphChanged: () => Promise<void>;
   onNavigateRelation: (paperId: string, external: boolean) => Promise<void>;
+  displayTitle?: string;
+  onCreateLinkedNote: () => void;
+  onOpenStandaloneNote: (noteId: string) => void;
 }
 
-export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "info", focusEntityId, initialRelationTargetId, onClose, onGraphChanged, onNavigateRelation }: PaperDetailDialogProps) {
+export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "overview", focusEntityId, initialRelationTargetId, onClose, onGraphChanged, onNavigateRelation, displayTitle, onCreateLinkedNote, onOpenStandaloneNote }: PaperDetailDialogProps) {
   const [info, setInfo] = useState<PaperInfo | null>(null);
   const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [standaloneNotes, setStandaloneNotes] = useState<StandaloneNote[]>([]);
   const [tab, setTab] = useState<DetailTab>(initialTab);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -53,14 +59,16 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "inf
   const reloadEntries = useCallback(async () => setEntries(await knowledgeApi.listEntries(paperId)), [paperId]);
   const reloadNotes = useCallback(async () => setNotes(await knowledgeApi.listNotes(paperId)), [paperId]);
   const reloadAll = useCallback(async () => {
-    const [loadedInfo, loadedEntries, loadedNotes] = await Promise.all([
+    const [loadedInfo, loadedEntries, loadedNotes, loadedStandaloneNotes] = await Promise.all([
       knowledgeApi.getPaperInfo(paperId),
       knowledgeApi.listEntries(paperId),
       knowledgeApi.listNotes(paperId),
+      knowledgeApi.listStandaloneNotes(),
     ]);
     setInfo(loadedInfo);
     setEntries(loadedEntries);
     setNotes(loadedNotes);
+    setStandaloneNotes(loadedStandaloneNotes);
   }, [paperId]);
 
   useEffect(() => {
@@ -100,27 +108,50 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "inf
     setTab(next);
   };
 
+  const linkedStandaloneNotes = standaloneNotes.filter((note) => note.links.some((link) => link.targetType === "paper" && link.targetRefId === paperId));
+  const openPdf = async () => {
+    const pdf = info?.attachments.find((attachment) => attachment.contentType === "application/pdf" && attachment.localPathAvailable);
+    if (!pdf) { setError("该文献没有可用的本地 PDF 路径"); return; }
+    try { await libraryApi.openAttachment(pdf.id); } catch (reason) { setError(toErrorMessage(reason)); }
+  };
+
   return (
-    <div className="modal-backdrop paper-detail-modal" role="dialog" aria-modal="true">
-      <section className="paper-detail-dialog">
-        <header className="paper-detail-header">
-          <div>
-            <span className="eyebrow">Local paper detail</span>
-            <h2>{info?.title ?? "文献详情"}</h2>
-            <p>{[info?.creatorsDisplay, info?.year, info?.publicationTitle].filter(Boolean).join(" · ")}</p>
+      <section className="paper-workbench-formal" aria-label="论文工作台">
+        <header className="paper-workbench-navigation">
+          <div className="paper-workbench-title">
+            <button className="secondary" type="button" onClick={() => void closeSafely()}>← 返回上一级</button>
+            <div><span className="eyebrow">Paper workbench</span><h1>{displayTitle || info?.title || "正在读取论文…"}</h1></div>
           </div>
-          <button className="secondary" type="button" onClick={() => void closeSafely()}>关闭</button>
-        </header>
-        <nav className="detail-tabs" aria-label="文献详情标签页">
-          {(["info", "knowledge", "notes", "relations", "projects"] as DetailTab[]).map((item) => (
+          <nav className="detail-tabs" aria-label="论文工作台栏目">
+          {(["overview", "knowledge", "notes", "relations", "projects", "info"] as DetailTab[]).map((item) => (
             <button className={tab === item ? "is-active" : ""} type="button" key={item} onClick={() => void switchTab(item)}>
-              {{ info: "信息", knowledge: "关键条目", notes: "笔记", relations: "关系", projects: "项目" }[item]}
+              {{ overview: "阅读概览", info: "来源与附件", knowledge: "关键条目", notes: "论文笔记", relations: "局部关系", projects: "项目归属" }[item]}
             </button>
           ))}
-        </nav>
+          </nav>
+        </header>
         {error ? <div className="notice is-error">{error}</div> : null}
-        <div className="paper-detail-body">
+        <div className="paper-workbench-body">
           {loading ? <div className="detail-empty">正在读取本地数据库…</div> : null}
+          {!loading && info && tab === "overview" ? (
+            <PaperFocusView
+              title={displayTitle || info.title}
+              info={info}
+              entries={entries}
+              notes={notes}
+              linkedStandaloneNotes={linkedStandaloneNotes}
+              hasPdf={info.attachments.some((attachment) => attachment.contentType === "application/pdf" && attachment.localPathAvailable)}
+              onOpenPdf={() => void openPdf()}
+              onCreateLinkedNote={onCreateLinkedNote}
+              onOpenStandaloneNote={onOpenStandaloneNote}
+              onClearSelection={() => {}}
+              onOpenKnowledge={() => void switchTab("knowledge")}
+              onOpenNotes={() => void switchTab("notes")}
+              onOpenRelations={() => void switchTab("relations")}
+              onOpenProjects={() => void switchTab("projects")}
+              onOpenSource={() => void switchTab("info")}
+            />
+          ) : null}
           {!loading && info && tab === "info" ? (
             <InfoPanel
               paperId={paperId}
@@ -172,7 +203,6 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "inf
           ) : null}
         </div>
       </section>
-    </div>
   );
 }
 
