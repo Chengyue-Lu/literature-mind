@@ -88,7 +88,7 @@ fn import_input(project_id: &str, module_ids: Vec<String>, importance: i64) -> I
         module_ids,
         item_key: "AB12CD34".to_string(),
         importance,
-        project_role: "supporting".to_string(),
+        tags: Vec::new(),
     }
 }
 

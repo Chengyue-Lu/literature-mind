@@ -8,7 +8,7 @@ use crate::data_root::DataPaths;
 use crate::db::initialize_database;
 use crate::models::local_search::SearchRequest;
 
-use super::search_service::{rebuild_search_index, search_local_knowledge};
+use super::search_service::{list_recent_papers, rebuild_search_index, search_local_knowledge};
 use super::workspace_service::create_project;
 
 fn request(query: &str, project_id: Option<String>) -> SearchRequest {
@@ -27,7 +27,7 @@ fn request(query: &str, project_id: Option<String>) -> SearchRequest {
         module_id: None,
         reading_level: None,
         importance: None,
-        project_role: None,
+        project_tag: None,
         year_from: None,
         year_to: None,
         publication_title: None,
@@ -209,4 +209,39 @@ fn search_budget_handles_5000_papers_and_20000_knowledge_documents() {
 
     drop(database);
     fs::remove_dir_all(selected).expect("benchmark directory should clean");
+}
+
+#[test]
+fn recent_papers_are_returned_without_a_search_query() {
+    let selected = std::env::temp_dir().join(format!("literature-mind-recent-{}", Uuid::new_v4()));
+    let paths = DataPaths::from_selected_root(&selected).expect("root should validate");
+    paths.ensure_layout().expect("layout should create");
+    let mut database = initialize_database(&paths).expect("database should initialize");
+    let project = create_project(
+        &mut database.connection,
+        &paths,
+        "最近项目".to_string(),
+        String::new(),
+    )
+    .expect("project should create");
+    database.connection.execute_batch(&format!(
+        "INSERT INTO papers(id, zotero_item_key, item_type, title, imported_at, refreshed_at)
+         VALUES ('paper-old', 'RECENT01', 'journalArticle', '旧文献', '2026-07-20T00:00:00Z', '2026-07-20T00:00:00Z'),
+                ('paper-new', 'RECENT02', 'journalArticle', '新近编辑文献', '2026-07-20T00:00:00Z', '2026-07-20T00:00:00Z');
+         INSERT INTO project_papers(project_id, paper_id, importance, project_role, added_at, updated_at)
+         VALUES ('{project_id}', 'paper-old', 3, 'supporting', '2026-07-20T00:00:00Z', '2026-07-20T00:00:00Z'),
+                ('{project_id}', 'paper-new', 3, 'supporting', '2026-07-20T00:00:00Z', '2026-07-22T00:00:00Z');
+         INSERT INTO notes(id, paper_id, title, content_md, created_at, updated_at)
+         VALUES ('recent-note', 'paper-new', '新笔记', '刚刚记录的内容', '2026-07-22T00:00:00Z', '2026-07-23T00:00:00Z');",
+        project_id = project.id,
+    )).expect("fixtures should insert");
+
+    let papers = list_recent_papers(&database.connection, 5).expect("recent papers should load");
+    assert_eq!(papers.len(), 2);
+    assert_eq!(papers[0].paper_id, "paper-new");
+    assert!(papers[0].snippet.contains("新笔记"));
+    assert_eq!(papers[0].project_ids, vec![project.id]);
+
+    drop(database);
+    fs::remove_dir_all(selected).expect("recent paper directory should clean");
 }

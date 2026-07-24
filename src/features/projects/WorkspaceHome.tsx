@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import type { StandaloneNote } from "../../types/knowledge";
-import type { SearchRequest, SearchResult } from "../../types/localSearch";
+import type { RecentPaper } from "../../types/localSearch";
 import type { Project } from "../../types/workspace";
 import { searchApi } from "../search/searchApi";
 
@@ -13,23 +13,6 @@ interface WorkspaceHomeProps {
   onOpenNote: (noteId: string) => void;
   onOpenPaper: (paperId: string, projectId: string | null) => void;
 }
-
-const emptyRequest: Omit<SearchRequest, "entityTypes" | "limit"> = {
-  query: "",
-  scope: "all_projects",
-  currentProjectId: null,
-  currentPaperId: null,
-  projectId: null,
-  moduleId: null,
-  readingLevel: null,
-  importance: null,
-  projectRole: null,
-  yearFrom: null,
-  yearTo: null,
-  publicationTitle: null,
-  relationType: null,
-  offset: 0,
-};
 
 function compact(value: string, limit = 88) {
   const normalized = value.replace(/[#>*_`~\[\]]/g, "").replace(/\s+/g, " ").trim();
@@ -44,12 +27,12 @@ export function WorkspaceHome({
   onOpenNote,
   onOpenPaper,
 }: WorkspaceHomeProps) {
-  const [recentPapers, setRecentPapers] = useState<SearchResult[]>([]);
+  const [recentPapers, setRecentPapers] = useState<RecentPaper[]>([]);
 
   useEffect(() => {
     let cancelled = false;
-    void searchApi.search({ ...emptyRequest, entityTypes: ["paper"], limit: 5 })
-      .then((response) => { if (!cancelled) setRecentPapers(response.results); })
+    void searchApi.listRecentPapers(5)
+      .then((response) => { if (!cancelled) setRecentPapers(response); })
       .catch(() => { if (!cancelled) setRecentPapers([]); });
     return () => { cancelled = true; };
   }, []);
@@ -70,7 +53,7 @@ export function WorkspaceHome({
         <div>
           <span className="eyebrow">Home / continue working</span>
           <h1>继续上次的研究</h1>
-          <p>从最近项目、笔记和文献继续，不用阶段标签替你判断研究进度。</p>
+          <p>从最近项目、笔记和文献继续。</p>
         </div>
         <button type="button" onClick={onCreateProject}>+ 新建项目</button>
       </header>
@@ -79,7 +62,6 @@ export function WorkspaceHome({
         <article><span>研究项目</span><strong>{projects.length.toString().padStart(2, "0")}</strong></article>
         <article><span>文献条目</span><strong>{totalPapers}</strong></article>
         <article><span>独立笔记</span><strong>{standaloneNotes.length}</strong></article>
-        <p>规模信息只帮助判断资料量，不生成完成度或阶段结论。</p>
       </div>
 
       <div className="home-content-grid">
@@ -107,17 +89,15 @@ export function WorkspaceHome({
                 <i className="is-note">N</i><span><strong>{note.title}</strong><small>{compact(note.contentMd) || "空笔记"}</small></span><b>›</b>
               </button>
             ))}
-            {!recentNotes.length ? <p className="home-empty compact">最近笔记将在这里出现。</p> : null}
           </section>
 
           <section className="home-panel activity-panel">
             <header><div><span className="eyebrow">Edited papers</span><h2>最近编辑的文献条目</h2></div></header>
             {recentPapers.map((paper) => (
-              <button className="home-activity-row" type="button" key={paper.entityId} onClick={() => paper.paperId && onOpenPaper(paper.paperId, paper.projectIds[0] ?? null)}>
-                <i>P</i><span><strong>{paper.paperTitle || paper.title}</strong><small>{compact(paper.snippet) || "打开论文工作台"}</small></span><b>›</b>
+              <button className="home-activity-row" type="button" key={paper.paperId} onClick={() => onOpenPaper(paper.paperId, paper.projectIds[0] ?? null)}>
+                <i>P</i><span><strong>{paper.title}</strong><small>{compact(paper.snippet)}</small></span><b>›</b>
               </button>
             ))}
-            {!recentPapers.length ? <p className="home-empty compact">导入或编辑文献后，这里会提供快捷入口。</p> : null}
           </section>
         </aside>
       </div>

@@ -8,6 +8,7 @@ import type {
   PaperProjectMembership,
   StandaloneNote,
   StandaloneNoteInput,
+  StandaloneNoteReference,
   UpdatePaperProjectInput,
 } from "../../types/knowledge";
 
@@ -15,6 +16,8 @@ export const knowledgeApi = {
   getPaperInfo: (paperId: string) => invoke<PaperInfo>("get_paper_info", { paperId }),
   listPaperProjects: (paperId: string) =>
     invoke<PaperProjectMembership[]>("list_paper_projects", { paperId }),
+  listProjectPaperTags: (projectId: string) =>
+    invoke<string[]>("list_project_paper_tags", { projectId }),
   updatePaperProject: (input: UpdatePaperProjectInput) =>
     invoke<PaperProjectMembership[]>("update_paper_project", { input }),
   listEntries: (paperId: string) => invoke<KnowledgeEntry[]>("list_knowledge_entries", { paperId }),
@@ -34,6 +37,8 @@ export const knowledgeApi = {
     invoke<Note>("update_note", { id, parentNoteId, title, contentMd }),
   deleteNote: (id: string) => invoke<void>("delete_note", { id }),
   listStandaloneNotes: () => invoke<StandaloneNote[]>("list_standalone_notes"),
+  listStandaloneNoteBacklinks: (targetType: "paper" | "note" | "knowledge" | "module", targetRefId: string) =>
+    invoke<StandaloneNoteReference[]>("list_standalone_note_backlinks", { targetType, targetRefId }),
   createStandaloneNote: (input: StandaloneNoteInput) =>
     invoke<StandaloneNote>("create_standalone_note", { input }),
   updateStandaloneNote: (id: string, input: StandaloneNoteInput) =>

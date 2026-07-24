@@ -11,7 +11,7 @@ export interface SearchRequest {
   moduleId: string | null;
   readingLevel: number | null;
   importance: number | null;
-  projectRole: string | null;
+  projectTag: string | null;
   yearFrom: number | null;
   yearTo: number | null;
   publicationTitle: string | null;
@@ -38,6 +38,14 @@ export interface SearchResponse {
   nextOffset: number;
   hasMore: boolean;
   elapsedMs: number;
+}
+
+export interface RecentPaper {
+  paperId: string;
+  title: string;
+  snippet: string;
+  projectIds: string[];
+  updatedAt: string;
 }
 
 export interface RebuildIndexResult {

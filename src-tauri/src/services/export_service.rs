@@ -73,7 +73,7 @@ pub(crate) fn build_project_document(
                 p.zotero_date_added AS zoteroDateAdded,
                 p.zotero_date_modified AS zoteroDateModified,
                 p.imported_at AS importedAt, p.refreshed_at AS refreshedAt,
-                pp.importance, pp.project_role AS projectRole,
+                pp.importance,
                 pp.added_at AS addedAt, pp.updated_at AS projectUpdatedAt
          FROM project_papers pp JOIN papers p ON p.id = pp.paper_id
          WHERE pp.project_id = ?1 ORDER BY pp.added_at, p.title",
@@ -88,8 +88,15 @@ pub(crate) fn build_project_document(
              WHERE project_id = ?1 AND paper_id = ?2 ORDER BY module_id",
             &module_values,
         )?;
+        let project_tags = query_scalar_strings(
+            connection,
+            "SELECT tag FROM project_paper_tags
+             WHERE project_id = ?1 AND paper_id = ?2 ORDER BY sort_order, tag",
+            &module_values,
+        )?;
         if let Some(object) = paper.as_object_mut() {
             object.insert("moduleIds".to_string(), json!(module_ids));
+            object.insert("projectTags".to_string(), json!(project_tags));
         }
     }
 
@@ -410,15 +417,26 @@ fn render_module(output: &mut String, document: &Value, module: Option<&Value>) 
 
 fn render_paper(output: &mut String, document: &Value, paper: &Value) {
     output.push_str(&format!("### {}\n\n", text(paper, "title")));
+    let project_tags = paper["projectTags"]
+        .as_array()
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" · ")
+        })
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "—".to_string());
     output.push_str(&format!(
-        "- Zotero：`{}`\n- 作者：{}\n- 年份：{}\n- 期刊：{}\n- DOI：{}\n- 重要度：{} / 5\n- 项目角色：{}\n- 阅读进度：{} / 4\n- 来源状态：{}\n\n",
+        "- Zotero：`{}`\n- 作者：{}\n- 年份：{}\n- 期刊：{}\n- DOI：{}\n- 重要度：{} / 5\n- 项目标签：{}\n- 阅读进度：{} / 4\n- 来源状态：{}\n\n",
         text(paper, "zoteroItemKey"),
         text(paper, "creatorsDisplay"),
         display_value(&paper["year"]),
         text(paper, "publicationTitle"),
         text(paper, "doi"),
         display_value(&paper["importance"]),
-        text(paper, "projectRole"),
+        project_tags,
         display_value(&paper["readingLevel"]),
         text(paper, "sourceState")
     ));
@@ -530,7 +548,7 @@ mod tests {
             "papers": [{"id":"p1", "title":"论文", "moduleIds":["m1"],
                 "zoteroItemKey":"ABCDEFGH", "creatorsDisplay":"作者", "year":2026,
                 "publicationTitle":"期刊", "doi":"10.1/test", "importance":5,
-                "projectRole":"core", "readingLevel":4, "sourceState":"available",
+                "projectTags":["核心"], "readingLevel":4, "sourceState":"available",
                 "abstractNote":"摘要"}],
             "knowledgeEntries": [{"paperId":"p1", "entryType":"method", "title":"方法", "contentMd":"内容"}],
             "notes": [{"paperId":"p1", "title":"笔记", "contentMd":"笔记内容"}],

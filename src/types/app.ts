@@ -11,10 +11,12 @@ export interface AppPreferences {
   titleLanguage: "english" | "chinese";
   motionLevel: "off" | "subtle" | "full";
   rememberWorkspace: boolean;
-  uiScale: "90" | "100" | "110" | "125";
+  fontScale: "90" | "100" | "110" | "120";
   uiDensity: "compact" | "balanced" | "comfortable";
   sidebarCollapsed: boolean;
-  workspaceMode: "home" | "structure" | "evidence" | "graph" | "paper";
+  inspectorCollapsed: boolean;
+  inspectorWidth: number;
+  workspaceMode: "home" | "structure" | "evidence" | "graph" | "notes" | "paper" | "board";
 }
 
 export interface BackupInfo {

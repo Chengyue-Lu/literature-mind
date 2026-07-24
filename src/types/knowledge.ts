@@ -40,16 +40,25 @@ export interface PaperProjectMembership {
   projectStatus: string;
   importance: number;
   projectRole: string;
+  tags: string[];
   moduleIds: string[];
   moduleNames: string[];
+  modules: PaperModuleMembership[];
+}
+
+export interface PaperModuleMembership {
+  moduleId: string;
+  moduleName: string;
+  laneId: string | null;
+  laneName: string | null;
 }
 
 export interface UpdatePaperProjectInput {
   paperId: string;
   projectId: string;
   importance: number;
-  projectRole: string;
-  moduleIds: string[];
+  tags: string[];
+  modules: Array<{ moduleId: string; laneId: string | null }>;
 }
 
 export type KnowledgeEntryType = "conclusion" | "reference_idea" | "method" | "data" | "limitation" | "question";
@@ -82,13 +91,35 @@ export interface StandaloneNote {
   id: string;
   title: string;
   contentMd: string;
+  noteKind: StandaloneNoteKind;
   projectId: string | null;
   moduleId: string | null;
+  evidenceLaneId?: string | null;
   links: StandaloneNoteLink[];
+  references: StandaloneNoteReference[];
   positions: StandaloneNotePosition[];
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export type StandaloneNoteKind = "note" | "question" | "claim" | "evidence" | "counterpoint" | "method" | "conclusion";
+
+export type LocalReferenceTargetType = "paper" | "note" | "knowledge" | "module";
+
+export interface StandaloneNoteReference {
+  id: string;
+  sourceNoteId: string;
+  sourceNoteTitle: string;
+  targetType: LocalReferenceTargetType;
+  targetRefId: string;
+  label: string;
+  occurrenceIndex: number;
+  startOffset: number;
+  endOffset: number;
+  context: string;
+  targetExists: boolean;
+  targetTitle: string;
 }
 
 export interface StandaloneNotePosition {
@@ -120,8 +151,10 @@ export interface StandaloneNoteLinkInput {
 export interface StandaloneNoteInput {
   title: string;
   contentMd: string;
+  noteKind: StandaloneNoteKind;
   projectId: string | null;
   moduleId: string | null;
+  evidenceLaneId?: string | null;
   links: StandaloneNoteLinkInput[];
 }
 

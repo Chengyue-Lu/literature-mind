@@ -2,7 +2,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::AppError;
 use crate::models::workspace::{
-    GraphEdge, GraphNode, GraphView, Module, NodePositionInput, Project, ProjectGraph,
+    EvidenceAssignment, EvidenceLane, GraphEdge, GraphNode, GraphView, Module, ModuleEvidenceBoard,
+    NodePositionInput, NoteEvidenceAssignment, PaperDeletionImpact, Project, ProjectGraph,
 };
 use crate::repositories::relation_repository;
 use crate::zotero::parser::translated_title_from_extra;
@@ -575,4 +576,409 @@ pub fn update_graph_view(
         return Err(AppError::NotFound(format!("项目图谱视口 {project_id}")));
     }
     Ok(())
+}
+
+pub fn list_module_evidence_board(
+    connection: &Connection,
+    module_id: &str,
+) -> Result<ModuleEvidenceBoard, AppError> {
+    module_project_id(connection, module_id)?;
+    let mut lane_statement = connection.prepare(
+        "SELECT id, module_id, title, description, sort_order, created_at, updated_at
+         FROM module_evidence_lanes
+         WHERE module_id = ?1
+         ORDER BY sort_order, created_at, id",
+    )?;
+    let lanes = lane_statement
+        .query_map(params![module_id], |row| {
+            Ok(EvidenceLane {
+                id: row.get(0)?,
+                module_id: row.get(1)?,
+                title: row.get(2)?,
+                description: row.get(3)?,
+                sort_order: row.get(4)?,
+                created_at: row.get(5)?,
+                updated_at: row.get(6)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut assignment_statement = connection.prepare(
+        "SELECT paper_id, evidence_lane_id
+         FROM project_paper_modules
+         WHERE module_id = ?1
+         ORDER BY paper_id",
+    )?;
+    let assignments = assignment_statement
+        .query_map(params![module_id], |row| {
+            Ok(EvidenceAssignment {
+                paper_id: row.get(0)?,
+                lane_id: row.get(1)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut note_assignment_statement = connection.prepare(
+        "SELECT id, evidence_lane_id
+         FROM standalone_notes
+         WHERE module_id = ?1
+         ORDER BY id",
+    )?;
+    let note_assignments = note_assignment_statement
+        .query_map(params![module_id], |row| {
+            Ok(NoteEvidenceAssignment {
+                note_id: row.get(0)?,
+                lane_id: row.get(1)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ModuleEvidenceBoard {
+        module_id: module_id.to_string(),
+        lanes,
+        assignments,
+        note_assignments,
+    })
+}
+
+pub fn next_evidence_lane_sort_order(
+    connection: &Connection,
+    module_id: &str,
+) -> Result<i64, AppError> {
+    connection
+        .query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1
+             FROM module_evidence_lanes WHERE module_id = ?1",
+            params![module_id],
+            |row| row.get(0),
+        )
+        .map_err(AppError::from)
+}
+
+pub fn insert_evidence_lane(connection: &Connection, lane: &EvidenceLane) -> Result<(), AppError> {
+    connection.execute(
+        "INSERT INTO module_evidence_lanes(
+            id, module_id, title, description, sort_order, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            lane.id,
+            lane.module_id,
+            lane.title,
+            lane.description,
+            lane.sort_order,
+            lane.created_at,
+            lane.updated_at
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn update_evidence_lane(
+    connection: &Connection,
+    id: &str,
+    title: &str,
+    description: &str,
+    now: &str,
+) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "UPDATE module_evidence_lanes
+         SET title = ?2, description = ?3, updated_at = ?4
+         WHERE id = ?1",
+        params![id, title, description, now],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("证据分栏 {id}")));
+    }
+    Ok(())
+}
+
+pub fn delete_evidence_lane(connection: &Connection, id: &str) -> Result<(), AppError> {
+    let changed = connection.execute(
+        "DELETE FROM module_evidence_lanes WHERE id = ?1",
+        params![id],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("证据分栏 {id}")));
+    }
+    Ok(())
+}
+
+pub fn evidence_lane_module_id(connection: &Connection, id: &str) -> Result<String, AppError> {
+    connection
+        .query_row(
+            "SELECT module_id FROM module_evidence_lanes WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("证据分栏 {id}")))
+}
+
+pub fn list_evidence_lane_ids(
+    connection: &Connection,
+    module_id: &str,
+) -> Result<Vec<String>, AppError> {
+    let mut statement = connection.prepare(
+        "SELECT id FROM module_evidence_lanes
+         WHERE module_id = ?1 ORDER BY sort_order, created_at, id",
+    )?;
+    let ids = statement
+        .query_map(params![module_id], |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(AppError::from)?;
+    Ok(ids)
+}
+
+pub fn reorder_evidence_lanes(
+    connection: &Connection,
+    lane_ids: &[String],
+    now: &str,
+) -> Result<(), AppError> {
+    let mut statement = connection.prepare_cached(
+        "UPDATE module_evidence_lanes
+         SET sort_order = ?2, updated_at = ?3 WHERE id = ?1",
+    )?;
+    for (index, id) in lane_ids.iter().enumerate() {
+        statement.execute(params![id, index as i64, now])?;
+    }
+    Ok(())
+}
+
+pub fn set_paper_evidence_lanes(
+    connection: &Connection,
+    project_id: &str,
+    module_id: &str,
+    paper_ids: &[String],
+    lane_id: Option<&str>,
+) -> Result<(), AppError> {
+    let mut statement = connection.prepare_cached(
+        "UPDATE project_paper_modules
+         SET evidence_lane_id = ?4
+         WHERE project_id = ?1 AND paper_id = ?2 AND module_id = ?3",
+    )?;
+    for paper_id in paper_ids {
+        let changed = statement.execute(params![project_id, paper_id, module_id, lane_id])?;
+        if changed == 0 {
+            return Err(AppError::NotFound(format!(
+                "模块文献归属 {module_id}:{paper_id}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub fn set_note_evidence_lanes(
+    connection: &Connection,
+    project_id: &str,
+    module_id: &str,
+    note_ids: &[String],
+    lane_id: Option<&str>,
+) -> Result<(), AppError> {
+    let mut statement = connection.prepare_cached(
+        "UPDATE standalone_notes
+         SET evidence_lane_id = ?4
+         WHERE project_id = ?1 AND id = ?2 AND module_id = ?3",
+    )?;
+    for note_id in note_ids {
+        let changed = statement.execute(params![project_id, note_id, module_id, lane_id])?;
+        if changed == 0 {
+            return Err(AppError::NotFound(format!(
+                "模块独立笔记归属 {module_id}:{note_id}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub fn set_project_paper_importance_batch(
+    connection: &Connection,
+    project_id: &str,
+    paper_ids: &[String],
+    importance: i64,
+    now: &str,
+) -> Result<(), AppError> {
+    let mut statement = connection.prepare_cached(
+        "UPDATE project_papers SET importance = ?3, updated_at = ?4
+         WHERE project_id = ?1 AND paper_id = ?2",
+    )?;
+    for paper_id in paper_ids {
+        let changed = statement.execute(params![project_id, paper_id, importance, now])?;
+        if changed == 0 {
+            return Err(AppError::NotFound(format!("项目文献 {paper_id}")));
+        }
+    }
+    Ok(())
+}
+
+pub fn move_project_papers_between_modules(
+    connection: &Connection,
+    project_id: &str,
+    source_module_id: &str,
+    target_module_id: &str,
+    paper_ids: &[String],
+) -> Result<(), AppError> {
+    let mut insert = connection.prepare_cached(
+        "INSERT OR IGNORE INTO project_paper_modules(
+            project_id, paper_id, module_id, evidence_lane_id
+         ) VALUES (?1, ?2, ?3, NULL)",
+    )?;
+    let mut delete = connection.prepare_cached(
+        "DELETE FROM project_paper_modules
+         WHERE project_id = ?1 AND paper_id = ?2 AND module_id = ?3",
+    )?;
+    for paper_id in paper_ids {
+        insert.execute(params![project_id, paper_id, target_module_id])?;
+        let changed = delete.execute(params![project_id, paper_id, source_module_id])?;
+        if changed == 0 {
+            return Err(AppError::NotFound(format!(
+                "模块文献归属 {source_module_id}:{paper_id}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub fn remove_project_papers_from_module(
+    connection: &Connection,
+    project_id: &str,
+    module_id: &str,
+    paper_ids: &[String],
+) -> Result<(), AppError> {
+    let mut statement = connection.prepare_cached(
+        "DELETE FROM project_paper_modules
+         WHERE project_id = ?1 AND paper_id = ?2 AND module_id = ?3",
+    )?;
+    for paper_id in paper_ids {
+        let changed = statement.execute(params![project_id, paper_id, module_id])?;
+        if changed == 0 {
+            return Err(AppError::NotFound(format!(
+                "模块文献归属 {module_id}:{paper_id}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub fn move_evidence_paper(
+    connection: &Connection,
+    source_project_id: &str,
+    source_module_id: &str,
+    paper_id: &str,
+    target_project_id: &str,
+    target_module_id: &str,
+    now: &str,
+) -> Result<(), AppError> {
+    let (importance, project_role): (i64, String) = connection
+        .query_row(
+            "SELECT importance, project_role FROM project_papers
+             WHERE project_id = ?1 AND paper_id = ?2",
+            params![source_project_id, paper_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("项目文献 {paper_id}")))?;
+    let source_exists: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM project_paper_modules
+         WHERE project_id = ?1 AND paper_id = ?2 AND module_id = ?3)",
+        params![source_project_id, paper_id, source_module_id],
+        |row| row.get(0),
+    )?;
+    if !source_exists {
+        return Err(AppError::NotFound(format!(
+            "模块文献归属 {source_module_id}:{paper_id}"
+        )));
+    }
+    connection.execute(
+        "INSERT OR IGNORE INTO project_papers(
+           project_id, paper_id, importance, project_role, added_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+        params![target_project_id, paper_id, importance, project_role, now],
+    )?;
+    if source_project_id != target_project_id {
+        connection.execute(
+            "INSERT OR IGNORE INTO project_paper_tags(project_id, paper_id, tag, sort_order, created_at)
+             SELECT ?3, paper_id, tag, sort_order, ?4
+             FROM project_paper_tags WHERE project_id = ?1 AND paper_id = ?2",
+            params![source_project_id, paper_id, target_project_id, now],
+        )?;
+    }
+    connection.execute(
+        "INSERT OR IGNORE INTO project_paper_modules(
+           project_id, paper_id, module_id, evidence_lane_id
+         ) VALUES (?1, ?2, ?3, NULL)",
+        params![target_project_id, paper_id, target_module_id],
+    )?;
+    connection.execute(
+        "DELETE FROM project_paper_modules
+         WHERE project_id = ?1 AND paper_id = ?2 AND module_id = ?3",
+        params![source_project_id, paper_id, source_module_id],
+    )?;
+    if source_project_id != target_project_id {
+        let remaining: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM project_paper_modules
+             WHERE project_id = ?1 AND paper_id = ?2)",
+            params![source_project_id, paper_id],
+            |row| row.get(0),
+        )?;
+        if !remaining {
+            connection.execute(
+                "DELETE FROM project_papers WHERE project_id = ?1 AND paper_id = ?2",
+                params![source_project_id, paper_id],
+            )?;
+            connection.execute(
+                "DELETE FROM graph_nodes
+                 WHERE project_id = ?1 AND node_type = 'paper' AND node_ref_id = ?2",
+                params![source_project_id, paper_id],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+pub fn delete_paper_permanently(connection: &Connection, paper_id: &str) -> Result<(), AppError> {
+    connection.execute(
+        "DELETE FROM graph_nodes
+         WHERE node_type = 'knowledge'
+           AND node_ref_id IN (SELECT id FROM knowledge_entries WHERE paper_id = ?1)",
+        params![paper_id],
+    )?;
+    connection.execute(
+        "DELETE FROM graph_nodes WHERE node_type = 'paper' AND node_ref_id = ?1",
+        params![paper_id],
+    )?;
+    if connection.execute("DELETE FROM papers WHERE id = ?1", params![paper_id])? == 0 {
+        return Err(AppError::NotFound(format!("文献 {paper_id}")));
+    }
+    Ok(())
+}
+
+pub fn paper_deletion_impact(
+    connection: &Connection,
+    paper_id: &str,
+) -> Result<PaperDeletionImpact, AppError> {
+    let exists: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM papers WHERE id = ?1)",
+        params![paper_id],
+        |row| row.get(0),
+    )?;
+    if !exists {
+        return Err(AppError::NotFound(format!("文献 {paper_id}")));
+    }
+    connection
+        .query_row(
+            "SELECT
+              (SELECT COUNT(*) FROM project_papers WHERE paper_id = ?1),
+              (SELECT COUNT(*) FROM project_paper_modules WHERE paper_id = ?1),
+              (SELECT COUNT(*) FROM notes WHERE paper_id = ?1),
+              (SELECT COUNT(*) FROM knowledge_entries WHERE paper_id = ?1),
+              (SELECT COUNT(*) FROM paper_relations WHERE source_paper_id = ?1 OR target_paper_id = ?1),
+              (SELECT COUNT(*) FROM research_board_items WHERE item_type = 'paper' AND ref_id = ?1)",
+            params![paper_id],
+            |row| Ok(PaperDeletionImpact {
+                project_count: row.get(0)?,
+                module_count: row.get(1)?,
+                note_count: row.get(2)?,
+                knowledge_count: row.get(3)?,
+                relation_count: row.get(4)?,
+                board_item_count: row.get(5)?,
+            }),
+        )
+        .map_err(AppError::from)
 }

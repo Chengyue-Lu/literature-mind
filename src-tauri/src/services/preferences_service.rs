@@ -31,17 +31,24 @@ pub fn get_preferences(connection: &Connection) -> Result<AppPreferences, AppErr
         .optional()?
         .map(|value| value != "0")
         .unwrap_or(true);
-    let ui_scale = read_preference(connection, "ui_scale", "100")?;
+    let font_scale = read_preference(connection, "font_scale", "100")?;
     let ui_density = read_preference(connection, "ui_density", "balanced")?;
     let sidebar_collapsed = read_preference(connection, "sidebar_collapsed", "0")? != "0";
+    let inspector_collapsed = read_preference(connection, "inspector_collapsed", "0")? != "0";
+    let inspector_width = read_preference(connection, "inspector_width", "292")?
+        .parse::<i64>()
+        .unwrap_or(292)
+        .clamp(240, 520);
     let workspace_mode = read_preference(connection, "workspace_mode", "home")?;
     Ok(AppPreferences {
         title_language,
         motion_level,
         remember_workspace,
-        ui_scale,
+        font_scale,
         ui_density,
         sidebar_collapsed,
+        inspector_collapsed,
+        inspector_width,
         workspace_mode,
     })
 }
@@ -72,9 +79,14 @@ pub fn update_preferences(
             "动效级别必须为 off、subtle 或 full".to_string(),
         ));
     }
-    if !matches!(input.ui_scale.as_str(), "90" | "100" | "110" | "125") {
+    if !matches!(input.font_scale.as_str(), "90" | "100" | "110" | "120") {
         return Err(AppError::Validation(
-            "界面大小必须为 90、100、110 或 125".to_string(),
+            "全局字号必须为 90、100、110 或 120".to_string(),
+        ));
+    }
+    if !(240..=520).contains(&input.inspector_width) {
+        return Err(AppError::Validation(
+            "右侧栏宽度必须在 240–520 像素之间".to_string(),
         ));
     }
     if !matches!(
@@ -87,7 +99,7 @@ pub fn update_preferences(
     }
     if !matches!(
         input.workspace_mode.as_str(),
-        "home" | "structure" | "evidence" | "graph" | "paper"
+        "home" | "structure" | "evidence" | "graph" | "notes" | "paper" | "board"
     ) {
         return Err(AppError::Validation("工作区显示模式无效".to_string()));
     }
@@ -108,13 +120,19 @@ pub fn update_preferences(
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         params![if input.remember_workspace { "1" } else { "0" }],
     )?;
+    let inspector_width = input.inspector_width.to_string();
     for (key, value) in [
-        ("ui_scale", input.ui_scale.as_str()),
+        ("font_scale", input.font_scale.as_str()),
         ("ui_density", input.ui_density.as_str()),
         (
             "sidebar_collapsed",
             if input.sidebar_collapsed { "1" } else { "0" },
         ),
+        (
+            "inspector_collapsed",
+            if input.inspector_collapsed { "1" } else { "0" },
+        ),
+        ("inspector_width", inspector_width.as_str()),
         ("workspace_mode", input.workspace_mode.as_str()),
     ] {
         transaction.execute(
@@ -170,9 +188,11 @@ mod tests {
                 title_language: "chinese".to_string(),
                 motion_level: "full".to_string(),
                 remember_workspace: false,
-                ui_scale: "125".to_string(),
+                font_scale: "120".to_string(),
                 ui_density: "comfortable".to_string(),
                 sidebar_collapsed: true,
+                inspector_collapsed: true,
+                inspector_width: 420,
                 workspace_mode: "graph".to_string(),
             },
         )
@@ -198,9 +218,11 @@ mod tests {
         );
         let display =
             get_preferences(&reopened.connection).expect("display preferences should reload");
-        assert_eq!(display.ui_scale, "125");
+        assert_eq!(display.font_scale, "120");
         assert_eq!(display.ui_density, "comfortable");
         assert!(display.sidebar_collapsed);
+        assert!(display.inspector_collapsed);
+        assert_eq!(display.inspector_width, 420);
         assert_eq!(display.workspace_mode, "graph");
         drop(reopened);
         fs::remove_dir_all(selected).expect("test root should clean");

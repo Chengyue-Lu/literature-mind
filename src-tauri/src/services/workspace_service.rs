@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, Connection, TransactionBehavior};
 use uuid::Uuid;
@@ -7,9 +7,10 @@ use crate::data_root::DataPaths;
 use crate::db::{now_utc, prepare_write};
 use crate::error::AppError;
 use crate::models::workspace::{
-    GraphView, Module, NodePositionInput, Project, ProjectGraph, WorkspaceSessionState,
-    WorkspaceViewState,
+    EvidenceItemInput, EvidenceLane, GraphView, Module, ModuleEvidenceBoard, NodePositionInput,
+    PaperDeletionImpact, Project, ProjectGraph, WorkspaceSessionState, WorkspaceViewState,
 };
+use crate::repositories::library_repository;
 use crate::repositories::workspace_repository as repository;
 
 pub fn list_projects(connection: &Connection) -> Result<Vec<Project>, AppError> {
@@ -86,6 +87,309 @@ pub fn delete_project(
 pub fn list_modules(connection: &Connection, project_id: String) -> Result<Vec<Module>, AppError> {
     repository::get_project(connection, &project_id)?;
     repository::list_modules(connection, &project_id)
+}
+
+pub fn get_module_evidence_board(
+    connection: &Connection,
+    module_id: String,
+) -> Result<ModuleEvidenceBoard, AppError> {
+    repository::list_module_evidence_board(connection, &module_id)
+}
+
+pub fn create_evidence_lane(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    module_id: String,
+    title: String,
+    description: String,
+) -> Result<ModuleEvidenceBoard, AppError> {
+    let title = validate_evidence_lane_title(title)?;
+    let description = validate_evidence_lane_description(description)?;
+    repository::module_project_id(connection, &module_id)?;
+    prepare_write(connection, paths)?;
+    let now = now_utc();
+    let lane = EvidenceLane {
+        id: Uuid::new_v4().to_string(),
+        module_id: module_id.clone(),
+        title,
+        description,
+        sort_order: repository::next_evidence_lane_sort_order(connection, &module_id)?,
+        created_at: now.clone(),
+        updated_at: now,
+    };
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::insert_evidence_lane(&transaction, &lane)?;
+    transaction.commit()?;
+    repository::list_module_evidence_board(connection, &module_id)
+}
+
+pub fn update_evidence_lane(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    id: String,
+    title: String,
+    description: String,
+) -> Result<ModuleEvidenceBoard, AppError> {
+    let title = validate_evidence_lane_title(title)?;
+    let description = validate_evidence_lane_description(description)?;
+    let module_id = repository::evidence_lane_module_id(connection, &id)?;
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::update_evidence_lane(&transaction, &id, &title, &description, &now_utc())?;
+    transaction.commit()?;
+    repository::list_module_evidence_board(connection, &module_id)
+}
+
+pub fn delete_evidence_lane(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    id: String,
+) -> Result<ModuleEvidenceBoard, AppError> {
+    let module_id = repository::evidence_lane_module_id(connection, &id)?;
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::delete_evidence_lane(&transaction, &id)?;
+    transaction.commit()?;
+    repository::list_module_evidence_board(connection, &module_id)
+}
+
+pub fn reorder_evidence_lanes(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    module_id: String,
+    lane_ids: Vec<String>,
+) -> Result<ModuleEvidenceBoard, AppError> {
+    let current = repository::list_evidence_lane_ids(connection, &module_id)?;
+    let current_set = current.iter().collect::<HashSet<_>>();
+    let requested_set = lane_ids.iter().collect::<HashSet<_>>();
+    if lane_ids.len() != current.len()
+        || requested_set.len() != lane_ids.len()
+        || current_set != requested_set
+    {
+        return Err(AppError::Validation(
+            "分栏排序必须包含当前模块的全部分栏且不能重复。".to_string(),
+        ));
+    }
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::reorder_evidence_lanes(&transaction, &lane_ids, &now_utc())?;
+    transaction.commit()?;
+    repository::list_module_evidence_board(connection, &module_id)
+}
+
+pub fn assign_evidence_lane_batch(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    project_id: String,
+    module_id: String,
+    paper_ids: Vec<String>,
+    lane_id: Option<String>,
+) -> Result<ModuleEvidenceBoard, AppError> {
+    validate_paper_batch(&paper_ids)?;
+    validate_module_project(connection, &module_id, &project_id)?;
+    if let Some(lane_id) = lane_id.as_deref() {
+        if repository::evidence_lane_module_id(connection, lane_id)? != module_id {
+            return Err(AppError::Validation("证据分栏不属于当前模块。".to_string()));
+        }
+    }
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::set_paper_evidence_lanes(
+        &transaction,
+        &project_id,
+        &module_id,
+        &paper_ids,
+        lane_id.as_deref(),
+    )?;
+    transaction.commit()?;
+    repository::list_module_evidence_board(connection, &module_id)
+}
+
+pub fn assign_evidence_items_batch(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    project_id: String,
+    module_id: String,
+    items: Vec<EvidenceItemInput>,
+    lane_id: Option<String>,
+) -> Result<ModuleEvidenceBoard, AppError> {
+    if items.is_empty() {
+        return Err(AppError::Validation("至少选择一个分栏条目。".to_string()));
+    }
+    validate_module_project(connection, &module_id, &project_id)?;
+    if let Some(lane_id) = lane_id.as_deref() {
+        if repository::evidence_lane_module_id(connection, lane_id)? != module_id {
+            return Err(AppError::Validation("证据分栏不属于当前模块。".to_string()));
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut paper_ids = Vec::new();
+    let mut note_ids = Vec::new();
+    for item in items {
+        if item.id.trim().is_empty() || !seen.insert((item.item_type.clone(), item.id.clone())) {
+            return Err(AppError::Validation("分栏条目为空或重复。".to_string()));
+        }
+        match item.item_type.as_str() {
+            "paper" => paper_ids.push(item.id),
+            "note" => note_ids.push(item.id),
+            _ => return Err(AppError::Validation("未知的分栏条目类型。".to_string())),
+        }
+    }
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::set_paper_evidence_lanes(
+        &transaction,
+        &project_id,
+        &module_id,
+        &paper_ids,
+        lane_id.as_deref(),
+    )?;
+    repository::set_note_evidence_lanes(
+        &transaction,
+        &project_id,
+        &module_id,
+        &note_ids,
+        lane_id.as_deref(),
+    )?;
+    transaction.commit()?;
+    repository::list_module_evidence_board(connection, &module_id)
+}
+
+pub fn set_paper_importance_batch(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    project_id: String,
+    module_id: String,
+    paper_ids: Vec<String>,
+    importance: i64,
+) -> Result<ModuleEvidenceBoard, AppError> {
+    validate_paper_batch(&paper_ids)?;
+    validate_module_project(connection, &module_id, &project_id)?;
+    if !(1..=5).contains(&importance) {
+        return Err(AppError::Validation("项目重要度必须为 1–5。".to_string()));
+    }
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::set_project_paper_importance_batch(
+        &transaction,
+        &project_id,
+        &paper_ids,
+        importance,
+        &now_utc(),
+    )?;
+    transaction.commit()?;
+    repository::list_module_evidence_board(connection, &module_id)
+}
+
+pub fn move_papers_between_modules_batch(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    project_id: String,
+    source_module_id: String,
+    target_module_id: String,
+    paper_ids: Vec<String>,
+) -> Result<ModuleEvidenceBoard, AppError> {
+    validate_paper_batch(&paper_ids)?;
+    validate_module_project(connection, &source_module_id, &project_id)?;
+    validate_module_project(connection, &target_module_id, &project_id)?;
+    if source_module_id == target_module_id {
+        return Err(AppError::Validation(
+            "目标模块不能与当前模块相同。".to_string(),
+        ));
+    }
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::move_project_papers_between_modules(
+        &transaction,
+        &project_id,
+        &source_module_id,
+        &target_module_id,
+        &paper_ids,
+    )?;
+    transaction.commit()?;
+    repository::list_module_evidence_board(connection, &source_module_id)
+}
+
+pub fn remove_papers_from_module_batch(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    project_id: String,
+    module_id: String,
+    paper_ids: Vec<String>,
+) -> Result<ModuleEvidenceBoard, AppError> {
+    validate_paper_batch(&paper_ids)?;
+    validate_module_project(connection, &module_id, &project_id)?;
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::remove_project_papers_from_module(
+        &transaction,
+        &project_id,
+        &module_id,
+        &paper_ids,
+    )?;
+    transaction.commit()?;
+    repository::list_module_evidence_board(connection, &module_id)
+}
+
+pub fn move_evidence_paper(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    source_project_id: String,
+    source_module_id: String,
+    paper_id: String,
+    target_project_id: String,
+    target_module_id: String,
+) -> Result<ModuleEvidenceBoard, AppError> {
+    validate_module_project(connection, &source_module_id, &source_project_id)?;
+    validate_module_project(connection, &target_module_id, &target_project_id)?;
+    if source_project_id == target_project_id && source_module_id == target_module_id {
+        return Err(AppError::Validation(
+            "目标模块不能与当前模块相同。".to_string(),
+        ));
+    }
+    prepare_write(connection, paths)?;
+    let now = now_utc();
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::move_evidence_paper(
+        &transaction,
+        &source_project_id,
+        &source_module_id,
+        &paper_id,
+        &target_project_id,
+        &target_module_id,
+        &now,
+    )?;
+    library_repository::ensure_paper_graph_node(
+        &transaction,
+        &target_project_id,
+        &paper_id,
+        std::slice::from_ref(&target_module_id),
+        &now,
+    )?;
+    transaction.commit()?;
+    repository::list_module_evidence_board(connection, &source_module_id)
+}
+
+pub fn delete_paper_permanently(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    paper_id: String,
+) -> Result<(), AppError> {
+    if paper_id.trim().is_empty() {
+        return Err(AppError::Validation("文献标识不能为空。".to_string()));
+    }
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::delete_paper_permanently(&transaction, &paper_id)?;
+    transaction.commit()?;
+    Ok(())
+}
+
+pub fn get_paper_deletion_impact(
+    connection: &Connection,
+    paper_id: String,
+) -> Result<PaperDeletionImpact, AppError> {
+    repository::paper_deletion_impact(connection, &paper_id)
 }
 
 pub struct ModuleInput {
@@ -545,6 +849,53 @@ fn validate_description(value: String) -> Result<String, AppError> {
         ));
     }
     Ok(trimmed.to_string())
+}
+
+fn validate_evidence_lane_title(value: String) -> Result<String, AppError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 80 {
+        return Err(AppError::Validation(
+            "证据分栏名称必须为 1–80 个字符。".to_string(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_evidence_lane_description(value: String) -> Result<String, AppError> {
+    let trimmed = value.trim();
+    if trimmed.chars().count() > 1000 {
+        return Err(AppError::Validation(
+            "证据分栏说明不能超过 1000 个字符。".to_string(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_paper_batch(paper_ids: &[String]) -> Result<(), AppError> {
+    if paper_ids.is_empty() || paper_ids.len() > 2000 {
+        return Err(AppError::Validation(
+            "批量操作必须包含 1–2000 篇文献。".to_string(),
+        ));
+    }
+    if paper_ids.iter().any(|id| id.trim().is_empty())
+        || paper_ids.iter().collect::<HashSet<_>>().len() != paper_ids.len()
+    {
+        return Err(AppError::Validation(
+            "批量文献 ID 不能为空或重复。".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_module_project(
+    connection: &Connection,
+    module_id: &str,
+    project_id: &str,
+) -> Result<(), AppError> {
+    if repository::module_project_id(connection, module_id)? != project_id {
+        return Err(AppError::Validation("模块不属于当前项目。".to_string()));
+    }
+    Ok(())
 }
 
 fn validate_color_key(value: String) -> Result<String, AppError> {

@@ -69,7 +69,7 @@ fn missing_refresh_and_manual_rebind_preserve_local_research_data() {
             module_ids: vec![],
             item_key: "AB12CD34".to_string(),
             importance: 4,
-            project_role: "core".to_string(),
+            tags: vec!["核心".to_string()],
         },
         &paper("AB12CD34", "Original title"),
     )

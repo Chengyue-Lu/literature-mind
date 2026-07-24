@@ -5,8 +5,15 @@ use rusqlite::{Connection, TransactionBehavior};
 use crate::data_root::DataPaths;
 use crate::db::prepare_write;
 use crate::error::AppError;
-use crate::models::local_search::{RebuildIndexResult, SearchRequest, SearchResponse};
+use crate::models::local_search::{RebuildIndexResult, RecentPaper, SearchRequest, SearchResponse};
 use crate::repositories::search_repository;
+
+pub fn list_recent_papers(
+    connection: &Connection,
+    limit: i64,
+) -> Result<Vec<RecentPaper>, AppError> {
+    search_repository::list_recent_papers(connection, limit.clamp(1, 20))
+}
 
 pub fn search_local_knowledge(
     connection: &Connection,

@@ -11,6 +11,7 @@ vi.mock("./knowledgeApi", () => ({
   knowledgeApi: {
     getPaperInfo: vi.fn(),
     listPaperProjects: vi.fn(),
+    listProjectPaperTags: vi.fn(),
     updatePaperProject: vi.fn(),
     listEntries: vi.fn(),
     listNotes: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock("./knowledgeApi", () => ({
 }));
 
 vi.mock("../projects/workspaceApi", () => ({
-  workspaceApi: { listModules: vi.fn() },
+  workspaceApi: { listModules: vi.fn(), getModuleEvidenceBoard: vi.fn() },
 }));
 
 vi.mock("../library/syncApi", () => ({
@@ -84,7 +85,9 @@ beforeEach(() => {
   vi.mocked(knowledgeApi.listNotes).mockResolvedValue([note]);
   vi.mocked(knowledgeApi.listStandaloneNotes).mockResolvedValue([]);
   vi.mocked(knowledgeApi.listPaperProjects).mockResolvedValue([]);
+  vi.mocked(knowledgeApi.listProjectPaperTags).mockResolvedValue([]);
   vi.mocked(workspaceApi.listModules).mockResolvedValue([]);
+  vi.mocked(workspaceApi.getModuleEvidenceBoard).mockImplementation(async (moduleId) => ({ moduleId, lanes: [], assignments: [], noteAssignments: [] }));
   vi.mocked(knowledgeApi.updateNote).mockImplementation(async (_id, parentNoteId, title, contentMd) => ({
     ...note,
     parentNoteId,
@@ -161,8 +164,8 @@ test("opens the exact knowledge entry requested by a search result", async () =>
 
 test("lists every project membership and edits only the current project", async () => {
   const memberships: PaperProjectMembership[] = [
-    { projectId: "project-1", projectName: "当前项目", projectStatus: "active", importance: 3, projectRole: "supporting", moduleIds: [], moduleNames: [] },
-    { projectId: "project-2", projectName: "其他项目", projectStatus: "active", importance: 2, projectRole: "review", moduleIds: [], moduleNames: [] },
+    { projectId: "project-1", projectName: "当前项目", projectStatus: "active", importance: 3, projectRole: "supporting", tags: [], moduleIds: [], moduleNames: [], modules: [] },
+    { projectId: "project-2", projectName: "其他项目", projectStatus: "active", importance: 2, projectRole: "review", tags: ["综述"], moduleIds: [], moduleNames: [], modules: [] },
   ];
   vi.mocked(knowledgeApi.listPaperProjects).mockResolvedValue(memberships);
   vi.mocked(knowledgeApi.updatePaperProject).mockResolvedValue([{ ...memberships[0]!, importance: 5 }, memberships[1]!]);
@@ -174,11 +177,12 @@ test("lists every project membership and edits only the current project", async 
   await screen.findByRole("heading", { name: "测试文献" });
   expect(await screen.findByText("当前项目", { selector: "strong" })).toBeInTheDocument();
   expect(screen.getByText("其他项目", { selector: "strong" })).toBeInTheDocument();
-  const importance = screen.getAllByLabelText("重要度")[0]!;
+  fireEvent.click(screen.getByRole("button", { name: "编辑归属" }));
+  const importance = screen.getByLabelText("项目重要度");
   fireEvent.change(importance, { target: { value: "5" } });
-  fireEvent.click(screen.getByRole("button", { name: "保存当前项目属性" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存归属" }));
   await waitFor(() => expect(knowledgeApi.updatePaperProject).toHaveBeenCalledWith({
     paperId: "paper-1", projectId: "project-1", importance: 5,
-    projectRole: "supporting", moduleIds: [],
+    tags: [], modules: [],
   }));
 });

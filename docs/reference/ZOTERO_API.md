@@ -1,4 +1,6 @@
-# Zotero Desktop Local API 技术报告
+# Zotero Desktop Local API 技术探针报告
+
+> 历史参考：本文记录项目初始探针和本机实测；当前安全边界以 `docs/ARCHITECTURE.md` 为准。
 
 更新日期：2026-07-15
 

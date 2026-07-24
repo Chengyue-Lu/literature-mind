@@ -38,8 +38,26 @@ pub struct PaperProjectMembership {
     pub project_status: String,
     pub importance: i64,
     pub project_role: String,
+    pub tags: Vec<String>,
     pub module_ids: Vec<String>,
     pub module_names: Vec<String>,
+    pub modules: Vec<PaperModuleMembership>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperModuleMembership {
+    pub module_id: String,
+    pub module_name: String,
+    pub lane_id: Option<String>,
+    pub lane_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperModuleAssignmentInput {
+    pub module_id: String,
+    pub lane_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -48,8 +66,8 @@ pub struct UpdatePaperProjectInput {
     pub paper_id: String,
     pub project_id: String,
     pub importance: i64,
-    pub project_role: String,
-    pub module_ids: Vec<String>,
+    pub tags: Vec<String>,
+    pub modules: Vec<PaperModuleAssignmentInput>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -114,13 +132,33 @@ pub struct StandaloneNote {
     pub id: String,
     pub title: String,
     pub content_md: String,
+    pub note_kind: String,
     pub project_id: Option<String>,
     pub module_id: Option<String>,
+    pub evidence_lane_id: Option<String>,
     pub links: Vec<StandaloneNoteLink>,
+    pub references: Vec<StandaloneNoteReference>,
     pub positions: Vec<StandaloneNotePosition>,
     pub sort_order: i64,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandaloneNoteReference {
+    pub id: String,
+    pub source_note_id: String,
+    pub source_note_title: String,
+    pub target_type: String,
+    pub target_ref_id: String,
+    pub label: String,
+    pub occurrence_index: i64,
+    pub start_offset: i64,
+    pub end_offset: i64,
+    pub context: String,
+    pub target_exists: bool,
+    pub target_title: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -167,7 +205,9 @@ pub struct StandaloneNoteLinkInput {
 pub struct StandaloneNoteInput {
     pub title: String,
     pub content_md: String,
+    pub note_kind: String,
     pub project_id: Option<String>,
     pub module_id: Option<String>,
+    pub evidence_lane_id: Option<String>,
     pub links: Vec<StandaloneNoteLinkInput>,
 }

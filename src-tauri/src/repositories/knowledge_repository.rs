@@ -2,7 +2,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::AppError;
 use crate::models::knowledge::{
-    KnowledgeEntry, Note, PaperInfo, PaperProjectMembership, StandaloneNote, ZoteroNote,
+    KnowledgeEntry, Note, PaperInfo, PaperModuleAssignmentInput, PaperModuleMembership,
+    PaperProjectMembership, StandaloneNote, StandaloneNoteReference, ZoteroNote,
 };
 use crate::repositories::library_repository;
 
@@ -109,23 +110,46 @@ pub fn list_paper_projects(
     for row in rows {
         let (project_id, project_name, project_status, importance, project_role) = row?;
         let mut modules = connection.prepare(
-            "SELECT m.id, m.name FROM project_paper_modules ppm
+            "SELECT m.id, m.name, ppm.evidence_lane_id, lane.title
+             FROM project_paper_modules ppm
              JOIN modules m ON m.id = ppm.module_id
+             LEFT JOIN module_evidence_lanes lane ON lane.id = ppm.evidence_lane_id
              WHERE ppm.project_id = ?1 AND ppm.paper_id = ?2
              ORDER BY m.sort_order, m.created_at",
         )?;
         let module_rows = modules.query_map(params![project_id, paper_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            Ok(PaperModuleMembership {
+                module_id: row.get(0)?,
+                module_name: row.get(1)?,
+                lane_id: row.get(2)?,
+                lane_name: row.get(3)?,
+            })
         })?;
-        let module_pairs = module_rows.collect::<Result<Vec<_>, _>>()?;
+        let module_memberships = module_rows.collect::<Result<Vec<_>, _>>()?;
+        let mut tag_statement = connection.prepare(
+            "SELECT tag FROM project_paper_tags
+             WHERE project_id = ?1 AND paper_id = ?2
+             ORDER BY sort_order, tag",
+        )?;
+        let tags = tag_statement
+            .query_map(params![project_id, paper_id], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
         output.push(PaperProjectMembership {
             project_id,
             project_name,
             project_status,
             importance,
             project_role,
-            module_ids: module_pairs.iter().map(|value| value.0.clone()).collect(),
-            module_names: module_pairs.into_iter().map(|value| value.1).collect(),
+            tags,
+            module_ids: module_memberships
+                .iter()
+                .map(|value| value.module_id.clone())
+                .collect(),
+            module_names: module_memberships
+                .iter()
+                .map(|value| value.module_name.clone())
+                .collect(),
+            modules: module_memberships,
         });
     }
     Ok(output)
@@ -136,21 +160,75 @@ pub fn update_paper_project(
     paper_id: &str,
     project_id: &str,
     importance: i64,
-    project_role: &str,
-    module_ids: &[String],
+    tags: &[String],
+    modules: &[PaperModuleAssignmentInput],
     now: &str,
 ) -> Result<(), AppError> {
     let changed = connection.execute(
-        "UPDATE project_papers SET importance = ?3, project_role = ?4, updated_at = ?5
+        "UPDATE project_papers SET importance = ?3, updated_at = ?4
          WHERE project_id = ?1 AND paper_id = ?2",
-        params![project_id, paper_id, importance, project_role, now],
+        params![project_id, paper_id, importance, now],
     )?;
     if changed == 0 {
         return Err(AppError::NotFound(format!(
             "文献 {paper_id} 在项目 {project_id} 中的成员关系"
         )));
     }
-    library_repository::replace_project_modules(connection, project_id, paper_id, module_ids)
+    connection.execute(
+        "DELETE FROM project_paper_modules WHERE project_id = ?1 AND paper_id = ?2",
+        params![project_id, paper_id],
+    )?;
+    let mut module_statement = connection.prepare_cached(
+        "INSERT INTO project_paper_modules(project_id, paper_id, module_id, evidence_lane_id)
+         VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for module in modules {
+        module_statement.execute(params![
+            project_id,
+            paper_id,
+            module.module_id,
+            module.lane_id
+        ])?;
+    }
+    replace_project_paper_tags(connection, project_id, paper_id, tags, now)
+}
+
+pub fn replace_project_paper_tags(
+    connection: &Connection,
+    project_id: &str,
+    paper_id: &str,
+    tags: &[String],
+    now: &str,
+) -> Result<(), AppError> {
+    connection.execute(
+        "DELETE FROM project_paper_tags WHERE project_id = ?1 AND paper_id = ?2",
+        params![project_id, paper_id],
+    )?;
+    let mut statement = connection.prepare_cached(
+        "INSERT INTO project_paper_tags(project_id, paper_id, tag, sort_order, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    for (index, tag) in tags.iter().enumerate() {
+        statement.execute(params![project_id, paper_id, tag, index as i64, now])?;
+    }
+    Ok(())
+}
+
+pub fn list_project_paper_tags(
+    connection: &Connection,
+    project_id: &str,
+) -> Result<Vec<String>, AppError> {
+    let mut statement = connection.prepare(
+        "SELECT tag FROM project_paper_tags
+         WHERE project_id = ?1
+         GROUP BY tag
+         ORDER BY COUNT(*) DESC, tag",
+    )?;
+    let tags = statement
+        .query_map(params![project_id], |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(AppError::from)?;
+    Ok(tags)
 }
 
 pub fn list_knowledge_entries(
@@ -164,6 +242,18 @@ pub fn list_knowledge_entries(
     )?;
     let rows = statement.query_map(params![paper_id], knowledge_from_row)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn touch_paper_activity(
+    connection: &Connection,
+    paper_id: &str,
+    now: &str,
+) -> Result<(), AppError> {
+    connection.execute(
+        "UPDATE project_papers SET updated_at = ?2 WHERE paper_id = ?1",
+        params![paper_id, now],
+    )?;
+    Ok(())
 }
 
 fn knowledge_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<KnowledgeEntry> {
@@ -431,7 +521,8 @@ pub fn delete_note_tree(connection: &Connection, id: &str) -> Result<(), AppErro
 
 pub fn list_standalone_notes(connection: &Connection) -> Result<Vec<StandaloneNote>, AppError> {
     let mut statement = connection.prepare(
-        "SELECT id, title, content_md, project_id, module_id, sort_order, created_at, updated_at
+        "SELECT id, title, content_md, note_kind, project_id, module_id, evidence_lane_id,
+                sort_order, created_at, updated_at
          FROM standalone_notes ORDER BY sort_order, updated_at DESC",
     )?;
     let rows = statement.query_map([], |row| {
@@ -439,18 +530,22 @@ pub fn list_standalone_notes(connection: &Connection) -> Result<Vec<StandaloneNo
             id: row.get(0)?,
             title: row.get(1)?,
             content_md: row.get(2)?,
-            project_id: row.get(3)?,
-            module_id: row.get(4)?,
+            note_kind: row.get(3)?,
+            project_id: row.get(4)?,
+            module_id: row.get(5)?,
+            evidence_lane_id: row.get(6)?,
             links: Vec::new(),
+            references: Vec::new(),
             positions: Vec::new(),
-            sort_order: row.get(5)?,
-            created_at: row.get(6)?,
-            updated_at: row.get(7)?,
+            sort_order: row.get(7)?,
+            created_at: row.get(8)?,
+            updated_at: row.get(9)?,
         })
     })?;
     let mut notes = rows.collect::<Result<Vec<_>, _>>()?;
     for note in &mut notes {
         note.links = list_standalone_note_links(connection, &note.id)?;
+        note.references = list_standalone_note_references(connection, &note.id)?;
         note.positions = list_standalone_note_positions(connection, &note.id)?;
     }
     Ok(notes)
@@ -530,8 +625,10 @@ pub struct NewStandaloneNote<'a> {
     pub id: &'a str,
     pub title: &'a str,
     pub content_md: &'a str,
+    pub note_kind: &'a str,
     pub project_id: Option<&'a str>,
     pub module_id: Option<&'a str>,
+    pub evidence_lane_id: Option<&'a str>,
     pub sort_order: i64,
     pub now: &'a str,
 }
@@ -542,14 +639,17 @@ pub fn insert_standalone_note(
 ) -> Result<(), AppError> {
     connection.execute(
         "INSERT INTO standalone_notes(
-           id, title, content_md, project_id, module_id, sort_order, created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+           id, title, content_md, note_kind, project_id, module_id, evidence_lane_id,
+           sort_order, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
         params![
             note.id,
             note.title,
             note.content_md,
+            note.note_kind,
             note.project_id,
             note.module_id,
+            note.evidence_lane_id,
             note.sort_order,
             note.now,
         ],
@@ -557,20 +657,33 @@ pub fn insert_standalone_note(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn update_standalone_note(
     connection: &Connection,
     id: &str,
     title: &str,
     content_md: &str,
+    note_kind: &str,
     project_id: Option<&str>,
     module_id: Option<&str>,
+    evidence_lane_id: Option<&str>,
     now: &str,
 ) -> Result<(), AppError> {
     if connection.execute(
         "UPDATE standalone_notes
-         SET title = ?2, content_md = ?3, project_id = ?4, module_id = ?5, updated_at = ?6
+         SET title = ?2, content_md = ?3, note_kind = ?4, project_id = ?5, module_id = ?6,
+             evidence_lane_id = ?7, updated_at = ?8
          WHERE id = ?1",
-        params![id, title, content_md, project_id, module_id, now],
+        params![
+            id,
+            title,
+            content_md,
+            note_kind,
+            project_id,
+            module_id,
+            evidence_lane_id,
+            now
+        ],
     )? == 0
     {
         return Err(AppError::NotFound(format!("独立笔记 {id}")));
@@ -604,6 +717,124 @@ pub fn replace_standalone_note_links(
         ])?;
     }
     Ok(())
+}
+
+#[derive(Debug, Clone)]
+pub struct ParsedStandaloneNoteReference {
+    pub target_type: String,
+    pub target_ref_id: String,
+    pub label: String,
+    pub occurrence_index: i64,
+    pub start_offset: i64,
+    pub end_offset: i64,
+    pub context: String,
+}
+
+pub fn replace_standalone_note_references(
+    connection: &Connection,
+    note_id: &str,
+    references: &[ParsedStandaloneNoteReference],
+    now: &str,
+) -> Result<(), AppError> {
+    connection.execute(
+        "DELETE FROM standalone_note_references WHERE source_note_id = ?1",
+        params![note_id],
+    )?;
+    let mut statement = connection.prepare(
+        "INSERT INTO standalone_note_references(
+           id, source_note_id, target_type, target_ref_id, label, occurrence_index,
+           start_offset, end_offset, context, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+    )?;
+    for reference in references {
+        statement.execute(params![
+            uuid::Uuid::new_v4().to_string(),
+            note_id,
+            reference.target_type,
+            reference.target_ref_id,
+            reference.label,
+            reference.occurrence_index,
+            reference.start_offset,
+            reference.end_offset,
+            reference.context,
+            now,
+        ])?;
+    }
+    Ok(())
+}
+
+pub fn list_standalone_note_references(
+    connection: &Connection,
+    source_note_id: &str,
+) -> Result<Vec<StandaloneNoteReference>, AppError> {
+    query_standalone_note_references(
+        connection,
+        "WHERE reference.source_note_id = ?1 ORDER BY reference.occurrence_index",
+        source_note_id,
+    )
+}
+
+pub fn list_standalone_note_backlinks(
+    connection: &Connection,
+    target_type: &str,
+    target_ref_id: &str,
+) -> Result<Vec<StandaloneNoteReference>, AppError> {
+    let mut statement = connection.prepare(&format!(
+        "{} WHERE reference.target_type = ?1 AND reference.target_ref_id = ?2
+         ORDER BY source.updated_at DESC, reference.occurrence_index",
+        standalone_note_reference_select()
+    ))?;
+    let rows = statement.query_map(
+        params![target_type, target_ref_id],
+        standalone_note_reference_from_row,
+    )?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+fn query_standalone_note_references(
+    connection: &Connection,
+    clause: &str,
+    value: &str,
+) -> Result<Vec<StandaloneNoteReference>, AppError> {
+    let mut statement =
+        connection.prepare(&format!("{} {clause}", standalone_note_reference_select()))?;
+    let rows = statement.query_map(params![value], standalone_note_reference_from_row)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+fn standalone_note_reference_select() -> &'static str {
+    "SELECT reference.id, reference.source_note_id, source.title,
+            reference.target_type, reference.target_ref_id, reference.label,
+            reference.occurrence_index, reference.start_offset, reference.end_offset,
+            reference.context,
+            CASE reference.target_type
+              WHEN 'paper' THEN (SELECT title FROM papers WHERE id = reference.target_ref_id)
+              WHEN 'note' THEN (SELECT title FROM standalone_notes WHERE id = reference.target_ref_id)
+              WHEN 'knowledge' THEN (SELECT title FROM knowledge_entries WHERE id = reference.target_ref_id)
+              WHEN 'module' THEN (SELECT name FROM modules WHERE id = reference.target_ref_id)
+            END
+     FROM standalone_note_references reference
+     JOIN standalone_notes source ON source.id = reference.source_note_id"
+}
+
+fn standalone_note_reference_from_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<StandaloneNoteReference> {
+    let target_title: Option<String> = row.get(10)?;
+    Ok(StandaloneNoteReference {
+        id: row.get(0)?,
+        source_note_id: row.get(1)?,
+        source_note_title: row.get(2)?,
+        target_type: row.get(3)?,
+        target_ref_id: row.get(4)?,
+        label: row.get(5)?,
+        occurrence_index: row.get(6)?,
+        start_offset: row.get(7)?,
+        end_offset: row.get(8)?,
+        context: row.get(9)?,
+        target_exists: target_title.is_some(),
+        target_title: target_title.unwrap_or_default(),
+    })
 }
 
 pub fn delete_standalone_note(connection: &Connection, id: &str) -> Result<(), AppError> {

@@ -21,7 +21,7 @@ export interface ImportPaperInput {
   moduleIds: string[];
   itemKey: string;
   importance: number;
-  projectRole: string;
+  tags: string[];
 }
 
 export interface ImportedPaper {

@@ -8,7 +8,8 @@ use crate::db::{now_utc, prepare_write};
 use crate::error::AppError;
 use crate::models::knowledge::{
     KnowledgeEntry, KnowledgeEntryInput, Note, NoteInput, PaperInfo, PaperProjectMembership,
-    StandaloneNote, StandaloneNoteInput, StandaloneNotePositionInput, UpdatePaperProjectInput,
+    StandaloneNote, StandaloneNoteInput, StandaloneNotePositionInput, StandaloneNoteReference,
+    UpdatePaperProjectInput,
 };
 use crate::repositories::knowledge_repository as repository;
 use crate::repositories::workspace_repository;
@@ -33,31 +34,41 @@ pub fn update_paper_project(
     if !(1..=5).contains(&input.importance) {
         return Err(AppError::Validation("项目重要度必须为 1–5".to_string()));
     }
-    const ROLES: &[&str] = &[
-        "core",
-        "supporting",
-        "review",
-        "method",
-        "data",
-        "validation",
-        "comparison",
-        "candidate",
-    ];
-    if !ROLES.contains(&input.project_role.as_str()) {
-        return Err(AppError::Validation(format!(
-            "未知项目角色 {}",
-            input.project_role
-        )));
+    if input.tags.len() > 20 {
+        return Err(AppError::Validation("项目标签不能超过 20 个".to_string()));
     }
-    let unique = input.module_ids.iter().collect::<HashSet<_>>();
-    if unique.len() != input.module_ids.len() {
+    let mut unique_tags = HashSet::new();
+    for tag in &input.tags {
+        let tag = tag.trim();
+        if tag.is_empty() || tag.chars().count() > 24 || !unique_tags.insert(tag) {
+            return Err(AppError::Validation(
+                "项目标签为空、重复或超过 24 字符".to_string(),
+            ));
+        }
+    }
+    let unique = input
+        .modules
+        .iter()
+        .map(|module| module.module_id.as_str())
+        .collect::<HashSet<_>>();
+    if unique.len() != input.modules.len() {
         return Err(AppError::Validation("目标模块不能重复".to_string()));
     }
-    for module_id in &input.module_ids {
-        if workspace_repository::module_project_id(connection, module_id)? != input.project_id {
+    for module in &input.modules {
+        if workspace_repository::module_project_id(connection, &module.module_id)?
+            != input.project_id
+        {
             return Err(AppError::Validation(format!(
-                "模块 {module_id} 不属于当前项目"
+                "模块 {} 不属于当前项目",
+                module.module_id
             )));
+        }
+        if let Some(lane_id) = module.lane_id.as_deref() {
+            if workspace_repository::evidence_lane_module_id(connection, lane_id)?
+                != module.module_id
+            {
+                return Err(AppError::Validation("所选分栏不属于对应模块".to_string()));
+            }
         }
     }
     prepare_write(connection, paths)?;
@@ -67,12 +78,20 @@ pub fn update_paper_project(
         &input.paper_id,
         &input.project_id,
         input.importance,
-        &input.project_role,
-        &input.module_ids,
+        &input.tags,
+        &input.modules,
         &now_utc(),
     )?;
     transaction.commit()?;
     repository::list_paper_projects(connection, &input.paper_id)
+}
+
+pub fn list_project_paper_tags(
+    connection: &Connection,
+    project_id: String,
+) -> Result<Vec<String>, AppError> {
+    workspace_repository::get_project(connection, &project_id)?;
+    repository::list_project_paper_tags(connection, &project_id)
 }
 
 pub fn list_knowledge_entries(
@@ -107,6 +126,7 @@ pub fn create_knowledge_entry(
             now: &now,
         },
     )?;
+    repository::touch_paper_activity(&transaction, &input.paper_id, &now)?;
     transaction.commit()?;
     find_entry(connection, &input.paper_id, &id)
 }
@@ -123,14 +143,16 @@ pub fn update_knowledge_entry(
     let paper_id = entry_paper_id(connection, &id)?;
     prepare_write(connection, paths)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let now = now_utc();
     repository::update_knowledge_entry(
         &transaction,
         &id,
         &entry_type,
         title.trim(),
         content_md.trim(),
-        &now_utc(),
+        &now,
     )?;
+    repository::touch_paper_activity(&transaction, &paper_id, &now)?;
     transaction.commit()?;
     find_entry(connection, &paper_id, &id)
 }
@@ -140,9 +162,12 @@ pub fn delete_knowledge_entry(
     paths: &DataPaths,
     id: String,
 ) -> Result<(), AppError> {
+    let paper_id = entry_paper_id(connection, &id)?;
     prepare_write(connection, paths)?;
+    let now = now_utc();
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     repository::delete_knowledge_entry(&transaction, &id)?;
+    repository::touch_paper_activity(&transaction, &paper_id, &now)?;
     transaction.commit()?;
     Ok(())
 }
@@ -169,7 +194,9 @@ pub fn reorder_knowledge_entries(
     }
     prepare_write(connection, paths)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    repository::reorder_knowledge_entries(&transaction, &paper_id, &ordered_ids, &now_utc())?;
+    let now = now_utc();
+    repository::reorder_knowledge_entries(&transaction, &paper_id, &ordered_ids, &now)?;
+    repository::touch_paper_activity(&transaction, &paper_id, &now)?;
     transaction.commit()?;
     repository::list_knowledge_entries(connection, &paper_id)
 }
@@ -183,7 +210,9 @@ pub fn promote_knowledge_entry(
     let paper_id = entry_paper_id(connection, &id)?;
     prepare_write(connection, paths)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    repository::promote_knowledge_entry(&transaction, &id, promoted, &now_utc())?;
+    let now = now_utc();
+    repository::promote_knowledge_entry(&transaction, &id, promoted, &now)?;
+    repository::touch_paper_activity(&transaction, &paper_id, &now)?;
     transaction.commit()?;
     find_entry(connection, &paper_id, &id)
 }
@@ -227,6 +256,7 @@ pub fn create_note(
             now: &now,
         },
     )?;
+    repository::touch_paper_activity(&transaction, &input.paper_id, &now)?;
     transaction.commit()?;
     find_note(connection, &input.paper_id, &id)
 }
@@ -244,14 +274,16 @@ pub fn update_note(
     validate_note_parent(connection, &paper_id, parent_note_id.as_deref(), Some(&id))?;
     prepare_write(connection, paths)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let now = now_utc();
     repository::update_note(
         &transaction,
         &id,
         parent_note_id.as_deref(),
         title.trim(),
         &content_md,
-        &now_utc(),
+        &now,
     )?;
+    repository::touch_paper_activity(&transaction, &paper_id, &now)?;
     transaction.commit()?;
     find_note(connection, &paper_id, &id)
 }
@@ -261,15 +293,35 @@ pub fn delete_note(
     paths: &DataPaths,
     id: String,
 ) -> Result<(), AppError> {
+    let paper_id = repository::note_paper_id(connection, &id)?;
     prepare_write(connection, paths)?;
+    let now = now_utc();
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     repository::delete_note_tree(&transaction, &id)?;
+    repository::touch_paper_activity(&transaction, &paper_id, &now)?;
     transaction.commit()?;
     Ok(())
 }
 
 pub fn list_standalone_notes(connection: &Connection) -> Result<Vec<StandaloneNote>, AppError> {
     repository::list_standalone_notes(connection)
+}
+
+pub fn list_standalone_note_backlinks(
+    connection: &Connection,
+    target_type: String,
+    target_ref_id: String,
+) -> Result<Vec<StandaloneNoteReference>, AppError> {
+    if !matches!(
+        target_type.as_str(),
+        "paper" | "note" | "knowledge" | "module"
+    ) {
+        return Err(AppError::Validation("未知的本地引用目标类型".to_string()));
+    }
+    if target_ref_id.trim().is_empty() {
+        return Err(AppError::Validation("本地引用目标不能为空".to_string()));
+    }
+    repository::list_standalone_note_backlinks(connection, &target_type, &target_ref_id)
 }
 
 pub fn create_standalone_note(
@@ -282,6 +334,7 @@ pub fn create_standalone_note(
     prepare_write(connection, paths)?;
     let id = Uuid::new_v4().to_string();
     let now = now_utc();
+    let references = parse_local_references(&input.content_md);
     let sort_order = repository::next_standalone_note_sort_order(connection)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     repository::insert_standalone_note(
@@ -290,13 +343,16 @@ pub fn create_standalone_note(
             id: &id,
             title: input.title.trim(),
             content_md: &input.content_md,
+            note_kind: &input.note_kind,
             project_id: input.project_id.as_deref(),
             module_id: input.module_id.as_deref(),
+            evidence_lane_id: input.evidence_lane_id.as_deref(),
             sort_order,
             now: &now,
         },
     )?;
     repository::replace_standalone_note_links(&transaction, &id, &input.links, &now)?;
+    repository::replace_standalone_note_references(&transaction, &id, &references, &now)?;
     transaction.commit()?;
     find_standalone_note(connection, &id)
 }
@@ -312,17 +368,21 @@ pub fn update_standalone_note(
     validate_standalone_scope_and_links(connection, &input, Some(&id))?;
     prepare_write(connection, paths)?;
     let now = now_utc();
+    let references = parse_local_references(&input.content_md);
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     repository::update_standalone_note(
         &transaction,
         &id,
         input.title.trim(),
         &input.content_md,
+        &input.note_kind,
         input.project_id.as_deref(),
         input.module_id.as_deref(),
+        input.evidence_lane_id.as_deref(),
         &now,
     )?;
     repository::replace_standalone_note_links(&transaction, &id, &input.links, &now)?;
+    repository::replace_standalone_note_references(&transaction, &id, &references, &now)?;
     transaction.commit()?;
     find_standalone_note(connection, &id)
 }
@@ -451,6 +511,12 @@ fn validate_standalone_scope_and_links(
     input: &StandaloneNoteInput,
     note_id: Option<&str>,
 ) -> Result<(), AppError> {
+    if !matches!(
+        input.note_kind.as_str(),
+        "note" | "question" | "claim" | "evidence" | "counterpoint" | "method" | "conclusion"
+    ) {
+        return Err(AppError::Validation("未知的独立笔记类型".to_string()));
+    }
     if let Some(project_id) = input.project_id.as_deref() {
         let exists: bool = connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1)",
@@ -475,6 +541,17 @@ fn validate_standalone_scope_and_links(
                 "独立笔记所属模块必须位于所选项目中".to_string(),
             ));
         }
+        if let Some(lane_id) = input.evidence_lane_id.as_deref() {
+            if workspace_repository::evidence_lane_module_id(connection, lane_id)? != module_id {
+                return Err(AppError::Validation(
+                    "独立笔记所属分栏必须位于所选模块中".to_string(),
+                ));
+            }
+        }
+    } else if input.evidence_lane_id.is_some() {
+        return Err(AppError::Validation(
+            "项目根笔记不能设置模块分栏".to_string(),
+        ));
     }
 
     let mut targets = HashSet::new();
@@ -511,6 +588,54 @@ fn validate_standalone_scope_and_links(
         }
     }
     Ok(())
+}
+
+fn parse_local_references(content: &str) -> Vec<repository::ParsedStandaloneNoteReference> {
+    let mut references = Vec::new();
+    let mut cursor = 0;
+    while let Some(relative_start) = content[cursor..].find("[[") {
+        let start = cursor + relative_start;
+        let body_start = start + 2;
+        let Some(relative_end) = content[body_start..].find("]]") else {
+            break;
+        };
+        let body_end = body_start + relative_end;
+        let end = body_end + 2;
+        let body = &content[body_start..body_end];
+        if let Some((target_type, remainder)) = body.split_once(':') {
+            let (target_ref_id, label) = remainder
+                .split_once('|')
+                .map_or((remainder, ""), |(id, label)| (id, label));
+            let target_type = target_type.trim();
+            let target_ref_id = target_ref_id.trim();
+            let label = label.trim();
+            if matches!(target_type, "paper" | "note" | "knowledge" | "module")
+                && !target_ref_id.is_empty()
+                && target_ref_id.chars().count() <= 200
+                && label.chars().count() <= 240
+            {
+                let context_start = content[..start].rfind('\n').map_or(0, |index| index + 1);
+                let context_end = content[end..]
+                    .find('\n')
+                    .map_or(content.len(), |index| end + index);
+                references.push(repository::ParsedStandaloneNoteReference {
+                    target_type: target_type.to_string(),
+                    target_ref_id: target_ref_id.to_string(),
+                    label: label.to_string(),
+                    occurrence_index: references.len() as i64,
+                    start_offset: start as i64,
+                    end_offset: end as i64,
+                    context: content[context_start..context_end]
+                        .trim()
+                        .chars()
+                        .take(500)
+                        .collect(),
+                });
+            }
+        }
+        cursor = end;
+    }
+    references
 }
 
 fn validate_note_parent(

@@ -6,8 +6,8 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::db::{initialize_database, DatabaseRuntime};
 use crate::models::knowledge::{
-    KnowledgeEntryInput, NoteInput, StandaloneNoteInput, StandaloneNoteLinkInput,
-    StandaloneNotePositionInput, UpdatePaperProjectInput,
+    KnowledgeEntryInput, NoteInput, PaperModuleAssignmentInput, StandaloneNoteInput,
+    StandaloneNoteLinkInput, StandaloneNotePositionInput, UpdatePaperProjectInput,
 };
 
 use super::knowledge_service::{
@@ -65,6 +65,49 @@ fn runtime(
         )
         .expect("paper node should insert");
     (selected, paths, database, project.id, paper_id)
+}
+
+#[test]
+fn paper_note_changes_touch_recent_paper_activity() {
+    let (selected, paths, mut database, project_id, paper_id) = runtime("recent-paper-activity");
+    let note = create_note(
+        &mut database.connection,
+        &paths,
+        NoteInput {
+            paper_id: paper_id.clone(),
+            parent_note_id: None,
+            title: "活动笔记".to_string(),
+            content_md: "新增内容".to_string(),
+        },
+    )
+    .expect("note should create");
+    let created_activity: String = database
+        .connection
+        .query_row(
+            "SELECT updated_at FROM project_papers WHERE project_id = ?1 AND paper_id = ?2",
+            params![project_id, paper_id],
+            |row| row.get(0),
+        )
+        .expect("activity should read");
+    assert_ne!(created_activity, "2026-07-15T00:00:00Z");
+
+    database.connection.execute(
+        "UPDATE project_papers SET updated_at = '2026-07-15T00:00:00Z' WHERE project_id = ?1 AND paper_id = ?2",
+        params![project_id, paper_id],
+    ).expect("activity should reset");
+    delete_note(&mut database.connection, &paths, note.id).expect("note should delete");
+    let deleted_activity: String = database
+        .connection
+        .query_row(
+            "SELECT updated_at FROM project_papers WHERE project_id = ?1 AND paper_id = ?2",
+            params![project_id, paper_id],
+            |row| row.get(0),
+        )
+        .expect("activity should read");
+    assert_ne!(deleted_activity, "2026-07-15T00:00:00Z");
+
+    drop(database);
+    fs::remove_dir_all(selected).expect("test root should clean");
 }
 
 #[test]
@@ -252,8 +295,11 @@ fn paper_projects_list_all_memberships_and_only_update_selected_membership() {
             paper_id: paper_id.clone(),
             project_id: project_id.clone(),
             importance: 5,
-            project_role: "core".to_string(),
-            module_ids: vec![module.id.clone()],
+            tags: vec!["核心".to_string()],
+            modules: vec![PaperModuleAssignmentInput {
+                module_id: module.id.clone(),
+                lane_id: None,
+            }],
         },
     )
     .expect("membership should update");
@@ -263,7 +309,7 @@ fn paper_projects_list_all_memberships_and_only_update_selected_membership() {
         .find(|value| value.project_id == project_id)
         .expect("current project should list");
     assert_eq!(current.importance, 5);
-    assert_eq!(current.project_role, "core");
+    assert_eq!(current.tags, ["核心"]);
     assert_eq!(current.module_ids, [module.id]);
     let untouched = updated
         .iter()
@@ -291,8 +337,10 @@ fn standalone_notes_persist_autosave_and_search_index_updates() {
         StandaloneNoteInput {
             title: "跨论文研究计划".to_string(),
             content_md: "初始内容".to_string(),
+            note_kind: "note".to_string(),
             project_id: Some(project_id.clone()),
             module_id: None,
+            evidence_lane_id: None,
             links: vec![StandaloneNoteLinkInput {
                 target_type: "paper".to_string(),
                 target_ref_id: paper_id.clone(),
@@ -307,9 +355,11 @@ fn standalone_notes_persist_autosave_and_search_index_updates() {
         note.id.clone(),
         StandaloneNoteInput {
             title: "跨论文研究计划".to_string(),
-            content_md: "自动保存后的独立内容".to_string(),
+            content_md: format!("自动保存后的独立内容，引用 [[paper:{paper_id}|目标论文]]。"),
+            note_kind: "claim".to_string(),
             project_id: Some(project_id.clone()),
             module_id: None,
+            evidence_lane_id: None,
             links: note
                 .links
                 .iter()
@@ -323,6 +373,10 @@ fn standalone_notes_persist_autosave_and_search_index_updates() {
     )
     .expect("standalone note should update");
     assert!(saved.content_md.contains("自动保存"));
+    assert_eq!(saved.note_kind, "claim");
+    assert_eq!(saved.references.len(), 1);
+    assert_eq!(saved.references[0].target_ref_id, paper_id);
+    assert!(saved.references[0].target_exists);
     assert_eq!(saved.project_id.as_deref(), Some(project_id.as_str()));
     assert_eq!(saved.links.len(), 1);
     let positioned = save_standalone_note_position(
@@ -342,7 +396,7 @@ fn standalone_notes_persist_autosave_and_search_index_updates() {
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM search_documents
              WHERE entity_type = 'standalone_note' AND entity_id = ?1
-               AND body = '自动保存后的独立内容')",
+               AND body LIKE '自动保存后的独立内容%')",
             params![note.id],
             |row| row.get(0),
         )
@@ -365,12 +419,11 @@ fn standalone_notes_persist_autosave_and_search_index_updates() {
         .connection
         .execute("DELETE FROM papers WHERE id = ?1", params![paper_id])
         .expect("linked target should delete");
-    assert!(list_standalone_notes(&reopened.connection)
-        .expect("standalone links should reload")
-        .first()
-        .expect("standalone note should remain")
-        .links
-        .is_empty());
+    let after_target_delete =
+        list_standalone_notes(&reopened.connection).expect("standalone links should reload");
+    assert!(after_target_delete[0].links.is_empty());
+    assert_eq!(after_target_delete[0].references.len(), 1);
+    assert!(!after_target_delete[0].references[0].target_exists);
     delete_standalone_note(&mut reopened.connection, &paths, note.id)
         .expect("standalone note should delete");
     assert!(list_standalone_notes(&reopened.connection)

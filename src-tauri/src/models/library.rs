@@ -27,7 +27,7 @@ pub struct ImportPaperInput {
     pub module_ids: Vec<String>,
     pub item_key: String,
     pub importance: i64,
-    pub project_role: String,
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

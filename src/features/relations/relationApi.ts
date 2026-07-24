@@ -15,6 +15,6 @@ export const relationApi = {
   deleteRelation: (id: string) => invoke<void>("delete_paper_relation", { id }),
   getExpandedGraph: (projectId: string) =>
     invoke<ProjectGraph>("get_expanded_project_graph", { projectId }),
-  addPaperToProject: (projectId: string, paperId: string) =>
-    invoke<ProjectGraph>("add_related_paper_to_project", { projectId, paperId }),
+  addPaperToProject: (projectId: string, paperId: string, tags: string[] = []) =>
+    invoke<ProjectGraph>("add_related_paper_to_project", { projectId, paperId, tags }),
 };

@@ -18,6 +18,7 @@ pub struct DataPaths {
     pub exports: PathBuf,
     pub logs: PathBuf,
     pub cache: PathBuf,
+    pub assets: PathBuf,
 }
 
 impl DataPaths {
@@ -48,6 +49,7 @@ impl DataPaths {
             exports: root.join("exports"),
             logs: root.join("logs"),
             cache: root.join("cache"),
+            assets: root.join("assets"),
             root,
         }
     }
@@ -60,6 +62,7 @@ impl DataPaths {
             &self.exports,
             &self.logs,
             &self.cache,
+            &self.assets,
         ] {
             fs::create_dir_all(directory).map_err(|error| AppError::Io {
                 context: format!("无法创建目录 {}", directory.display()),

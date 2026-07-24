@@ -63,3 +63,25 @@ test("debounces local search, groups results, and opens the exact entity", async
   fireEvent.click(screen.getByRole("button", { name: "定位" }));
   expect(onOpenResult).toHaveBeenCalledWith(expect.objectContaining({ entityId: "knowledge-1" }), "project-1");
 });
+
+test("add mode presents library and Zotero as one source switch", () => {
+  const onOpenZotero = vi.fn();
+  render(
+    <LocalSearchDialog
+      preferAddToCurrentProject
+      currentProjectId="project-1"
+      currentPaperId={null}
+      projects={[project]}
+      modules={[]}
+      onClose={vi.fn()}
+      onOpenZotero={onOpenZotero}
+      onOpenResult={vi.fn()}
+      onProjectChanged={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByRole("heading", { name: "添加文献" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "总文献库" })).toHaveAttribute("aria-selected", "true");
+  fireEvent.click(screen.getByRole("tab", { name: "Zotero" }));
+  expect(onOpenZotero).toHaveBeenCalledOnce();
+});

@@ -379,6 +379,7 @@ pub fn add_paper_to_project(
     connection: &Connection,
     project_id: &str,
     paper_id: &str,
+    tags: &[String],
     now: &str,
 ) -> Result<(), AppError> {
     connection.execute(
@@ -393,5 +394,12 @@ pub fn add_paper_to_project(
          ) VALUES (?1, 'paper', ?2, 180, 120, 0, 0, 0, ?3)",
         params![project_id, paper_id, now],
     )?;
+    let mut tag_statement = connection.prepare_cached(
+        "INSERT OR IGNORE INTO project_paper_tags(project_id, paper_id, tag, sort_order, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    for (index, tag) in tags.iter().enumerate() {
+        tag_statement.execute(params![project_id, paper_id, tag.trim(), index as i64, now])?;
+    }
     Ok(())
 }

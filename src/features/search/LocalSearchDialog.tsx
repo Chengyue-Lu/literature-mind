@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { SearchEntityType, SearchRequest, SearchResponse, SearchResult, SearchScope } from "../../types/localSearch";
 import type { Project, ResearchModule } from "../../types/workspace";
 import { relationApi } from "../relations/relationApi";
+import { knowledgeApi } from "../knowledge/knowledgeApi";
 import { toErrorMessage } from "../zotero/probeApi";
 import { searchApi } from "./searchApi";
 
@@ -14,6 +15,7 @@ const ENTITY_LABELS: Record<SearchEntityType, string> = {
   zotero_note: "Zotero 笔记",
   relation: "关系",
 };
+const DEFAULT_PROJECT_TAGS = ["核心", "综述", "方法", "数据", "验证", "比较", "候选"];
 
 interface LocalSearchDialogProps {
   preferAddToCurrentProject?: boolean;
@@ -22,11 +24,12 @@ interface LocalSearchDialogProps {
   projects: Project[];
   modules: ResearchModule[];
   onClose: () => void;
+  onOpenZotero?: () => void;
   onOpenResult: (result: SearchResult, projectId: string | null) => Promise<void>;
   onProjectChanged: () => Promise<void>;
 }
 
-export function LocalSearchDialog({ preferAddToCurrentProject = false, currentProjectId, currentPaperId, projects, modules, onClose, onOpenResult, onProjectChanged }: LocalSearchDialogProps) {
+export function LocalSearchDialog({ preferAddToCurrentProject = false, currentProjectId, currentPaperId, projects, modules, onClose, onOpenZotero, onOpenResult, onProjectChanged }: LocalSearchDialogProps) {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<SearchScope>(preferAddToCurrentProject ? "all_projects" : currentProjectId ? "current_project" : "all_projects");
   const [entityTypes, setEntityTypes] = useState<SearchEntityType[]>([]);
@@ -34,7 +37,9 @@ export function LocalSearchDialog({ preferAddToCurrentProject = false, currentPr
   const [moduleId, setModuleId] = useState<string | null>(null);
   const [readingLevel, setReadingLevel] = useState<number | null>(null);
   const [importance, setImportance] = useState<number | null>(null);
-  const [projectRole, setProjectRole] = useState<string | null>(null);
+  const [projectTag, setProjectTag] = useState<string | null>(null);
+  const [addTags, setAddTags] = useState<string[]>([]);
+  const [commonTags, setCommonTags] = useState<string[]>(DEFAULT_PROJECT_TAGS);
   const [yearFrom, setYearFrom] = useState<number | null>(null);
   const [yearTo, setYearTo] = useState<number | null>(null);
   const [publicationTitle, setPublicationTitle] = useState("");
@@ -48,7 +53,7 @@ export function LocalSearchDialog({ preferAddToCurrentProject = false, currentPr
 
   const request = (offset = 0): SearchRequest => ({
     query: query.trim(), scope, currentProjectId, currentPaperId, entityTypes,
-    projectId, moduleId, readingLevel, importance, projectRole, yearFrom, yearTo,
+    projectId, moduleId, readingLevel, importance, projectTag, yearFrom, yearTo,
     publicationTitle: publicationTitle.trim() || null,
     relationType: relationType || null,
     offset, limit: 100,
@@ -65,7 +70,14 @@ export function LocalSearchDialog({ preferAddToCurrentProject = false, currentPr
         .finally(() => { if (sequence === searchSequence.current) setLoading(false); });
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [query, scope, currentProjectId, currentPaperId, entityTypes, projectId, moduleId, readingLevel, importance, projectRole, yearFrom, yearTo, publicationTitle, relationType]);
+  }, [query, scope, currentProjectId, currentPaperId, entityTypes, projectId, moduleId, readingLevel, importance, projectTag, yearFrom, yearTo, publicationTitle, relationType]);
+
+  useEffect(() => {
+    if (!preferAddToCurrentProject || !currentProjectId) return;
+    void knowledgeApi.listProjectPaperTags(currentProjectId)
+      .then((loaded) => setCommonTags([...new Set([...loaded, ...DEFAULT_PROJECT_TAGS])].slice(0, 16)))
+      .catch(() => undefined);
+  }, [currentProjectId, preferAddToCurrentProject]);
 
   const groups = useMemo(() => (Object.keys(ENTITY_LABELS) as SearchEntityType[])
     .map((type) => [type, response?.results.filter((result) => result.entityType === type) ?? []] as const)
@@ -88,7 +100,7 @@ export function LocalSearchDialog({ preferAddToCurrentProject = false, currentPr
   const addAndOpen = async (result: SearchResult) => {
     if (!currentProjectId || !result.paperId) return;
     try {
-      await relationApi.addPaperToProject(currentProjectId, result.paperId);
+      await relationApi.addPaperToProject(currentProjectId, result.paperId, addTags);
       await onProjectChanged();
       await onOpenResult({ ...result, inCurrentProject: true }, currentProjectId);
     } catch (reason) { setError(toErrorMessage(reason)); }
@@ -98,9 +110,13 @@ export function LocalSearchDialog({ preferAddToCurrentProject = false, currentPr
     <div className="modal-backdrop local-search-modal" role="dialog" aria-modal="true">
       <section className="local-search-dialog">
         <header className="local-search-header">
-          <div><span className="eyebrow">Local research search</span><h2>{preferAddToCurrentProject ? "从总文献库添加" : "搜索 LiteratureMind"}</h2></div>
+          <div><span className="eyebrow">{preferAddToCurrentProject ? "Paper source" : "Local research search"}</span><h2>{preferAddToCurrentProject ? "添加文献" : "搜索 LiteratureMind"}</h2></div>
           <button className="secondary" type="button" onClick={onClose}>关闭</button>
         </header>
+        {preferAddToCurrentProject ? <div className="paper-source-tabs" role="tablist" aria-label="文献来源">
+          <button className="is-active" role="tab" aria-selected="true" type="button">总文献库</button>
+          <button role="tab" aria-selected="false" type="button" onClick={onOpenZotero}>Zotero</button>
+        </div> : null}
         <div className="local-search-query">
           <input autoFocus aria-label="本地知识搜索" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="标题、作者、DOI、关键条目、笔记或关系说明" />
           <select aria-label="搜索作用域" value={scope} onChange={(event) => setScope(event.target.value as SearchScope)}>
@@ -117,13 +133,14 @@ export function LocalSearchDialog({ preferAddToCurrentProject = false, currentPr
             <label>模块<select value={moduleId ?? ""} onChange={(event) => setModuleId(event.target.value || null)}><option value="">全部</option>{modules.map((module) => <option value={module.id} key={module.id}>{module.name}</option>)}</select></label>
             <label>阅读等级<select value={readingLevel ?? ""} onChange={(event) => setReadingLevel(event.target.value ? Number(event.target.value) : null)}><option value="">全部</option>{[0,1,2,3,4].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
             <label>重要度<select value={importance ?? ""} onChange={(event) => setImportance(event.target.value ? Number(event.target.value) : null)}><option value="">全部</option>{[1,2,3,4,5].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
-            <label>项目角色<select value={projectRole ?? ""} onChange={(event) => setProjectRole(event.target.value || null)}><option value="">全部</option>{["core", "supporting", "review", "method", "data", "validation", "comparison", "candidate"].map((role) => <option value={role} key={role}>{role}</option>)}</select></label>
+            <label>项目标签<input value={projectTag ?? ""} onChange={(event) => setProjectTag(event.target.value || null)} placeholder="例如：方法" /></label>
             <label>起始年份<input type="number" value={yearFrom ?? ""} onChange={(event) => setYearFrom(event.target.value ? Number(event.target.value) : null)} /></label>
             <label>结束年份<input type="number" value={yearTo ?? ""} onChange={(event) => setYearTo(event.target.value ? Number(event.target.value) : null)} /></label>
             <label>期刊<input value={publicationTitle} onChange={(event) => setPublicationTitle(event.target.value)} /></label>
             <label>关系类型<input value={relationType} onChange={(event) => setRelationType(event.target.value)} placeholder="如 supports" /></label>
           </div>
         ) : null}
+        {preferAddToCurrentProject ? <div className="local-add-tags"><span>加入项目时附加标签（可选）</span><div>{commonTags.map((tag) => <button className={addTags.includes(tag) ? "is-selected" : ""} type="button" aria-pressed={addTags.includes(tag)} key={tag} onClick={() => setAddTags((current) => current.includes(tag) ? current.filter((value) => value !== tag) : [...current, tag])}>{tag}</button>)}</div></div> : null}
         {error ? <div className="notice is-error">{error}</div> : null}
         <div className="search-results">
           {!query.trim() ? <div className="detail-empty">输入关键词搜索本地数据库；不会搜索 PDF 正文。</div> : null}

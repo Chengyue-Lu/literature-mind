@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::error::AppError;
 
-pub const LATEST_SCHEMA_VERSION: u32 = 7;
+pub const LATEST_SCHEMA_VERSION: u32 = 11;
 const MIGRATIONS: &[(u32, &str, &str)] = &[
     (
         1,
@@ -45,6 +45,26 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
         7,
         "workspace_persistence",
         include_str!("../../migrations/0007_workspace_persistence.sql"),
+    ),
+    (
+        8,
+        "module_evidence_lanes",
+        include_str!("../../migrations/0008_module_evidence_lanes.sql"),
+    ),
+    (
+        9,
+        "local_note_references",
+        include_str!("../../migrations/0009_local_note_references.sql"),
+    ),
+    (
+        10,
+        "research_boards",
+        include_str!("../../migrations/0010_research_boards.sql"),
+    ),
+    (
+        11,
+        "evidence_items_and_project_tags",
+        include_str!("../../migrations/0011_evidence_items_and_project_tags.sql"),
     ),
 ];
 
@@ -229,7 +249,7 @@ mod tests {
     fn initializes_full_schema_pragmas_and_daily_backup() {
         let (selected, paths) = test_paths("schema");
         let runtime = initialize_database(&paths).expect("database should initialize");
-        assert_eq!(runtime.schema_version, 7);
+        assert_eq!(runtime.schema_version, 11);
         assert!(!runtime.instance_uuid.is_empty());
         let journal: String = runtime
             .connection
@@ -250,11 +270,18 @@ mod tests {
             "zotero_notes",
             "project_papers",
             "project_paper_modules",
+            "project_paper_tags",
+            "module_evidence_lanes",
             "knowledge_entries",
             "notes",
             "standalone_notes",
             "standalone_note_links",
             "standalone_note_positions",
+            "standalone_note_references",
+            "research_assets",
+            "research_boards",
+            "research_board_items",
+            "research_board_edges",
             "paper_relations",
             "graph_nodes",
             "graph_views",
@@ -367,7 +394,7 @@ mod tests {
         drop(legacy);
 
         let runtime = initialize_database(&paths).expect("v2 migration should succeed");
-        assert_eq!(runtime.schema_version, 7);
+        assert_eq!(runtime.schema_version, 11);
         let details: (String, String) = runtime.connection.query_row(
             "SELECT evidence_location, custom_label FROM paper_relations WHERE id = 'relation-1'",
             [],
@@ -409,7 +436,7 @@ mod tests {
         drop(legacy);
 
         let runtime = initialize_database(&paths).expect("v3 migration should succeed");
-        assert_eq!(runtime.schema_version, 7);
+        assert_eq!(runtime.schema_version, 11);
         let indexed: bool = runtime
             .connection
             .query_row(
@@ -427,6 +454,70 @@ mod tests {
                 .file_name()
                 .to_string_lossy()
                 .starts_with("migration-pre-v2-")));
+        drop(runtime);
+        fs::remove_dir_all(selected).expect("migration test should clean");
+    }
+
+    #[test]
+    fn migrates_v7_with_legacy_roles_mapped_to_default_evidence_lanes() {
+        let (selected, paths) = test_paths("migration-v8");
+        let legacy = Connection::open(&paths.database).expect("v7 database should open");
+        for migration in [
+            include_str!("../../migrations/0001_initial.sql"),
+            include_str!("../../migrations/0002_relation_details.sql"),
+            include_str!("../../migrations/0003_search_index_sync.sql"),
+            include_str!("../../migrations/0004_standalone_notes.sql"),
+            include_str!("../../migrations/0005_scoped_standalone_notes.sql"),
+            include_str!("../../migrations/0006_standalone_note_positions.sql"),
+            include_str!("../../migrations/0007_workspace_persistence.sql"),
+        ] {
+            legacy
+                .execute_batch(migration)
+                .expect("legacy migration should apply");
+        }
+        legacy
+            .execute_batch(
+                "INSERT INTO app_meta(key, value) VALUES ('schema_version', '7');
+                 INSERT INTO projects(id, name, created_at, updated_at)
+                 VALUES ('project-v7', 'Legacy project', 'now', 'now');
+                 INSERT INTO modules(id, project_id, name, created_at, updated_at)
+                 VALUES ('module-v7', 'project-v7', 'Legacy module', 'now', 'now');
+                 INSERT INTO papers(id, zotero_item_key, item_type, title, imported_at, refreshed_at)
+                 VALUES ('paper-v7', 'MIGRATEV7', 'journalArticle', 'Legacy evidence', 'now', 'now');
+                 INSERT INTO project_papers(project_id, paper_id, importance, project_role, added_at, updated_at)
+                 VALUES ('project-v7', 'paper-v7', 4, 'core', 'now', 'now');
+                 INSERT INTO project_paper_modules(project_id, paper_id, module_id)
+                 VALUES ('project-v7', 'paper-v7', 'module-v7');",
+            )
+            .expect("v7 data should insert");
+        drop(legacy);
+
+        let runtime = initialize_database(&paths).expect("v8 migration should succeed");
+        assert_eq!(runtime.schema_version, 11);
+        let lane: (String, String) = runtime
+            .connection
+            .query_row(
+                "SELECT lane.id, lane.title
+                 FROM project_paper_modules ppm
+                 JOIN module_evidence_lanes lane ON lane.id = ppm.evidence_lane_id
+                 WHERE ppm.project_id = 'project-v7'
+                   AND ppm.paper_id = 'paper-v7'
+                   AND ppm.module_id = 'module-v7'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("migrated evidence lane should read");
+        assert_eq!(
+            lane,
+            ("module-v7:evidence".to_owned(), "关键证据".to_owned())
+        );
+        assert!(fs::read_dir(&paths.backups_auto)
+            .expect("backup directory should list")
+            .filter_map(Result::ok)
+            .any(|entry| entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("migration-pre-v7-")));
         drop(runtime);
         fs::remove_dir_all(selected).expect("migration test should clean");
     }

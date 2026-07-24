@@ -2,7 +2,56 @@ use rusqlite::types::Value;
 use rusqlite::{params_from_iter, Connection};
 
 use crate::error::AppError;
-use crate::models::local_search::{SearchRequest, SearchResult};
+use crate::models::local_search::{RecentPaper, SearchRequest, SearchResult};
+
+pub fn list_recent_papers(
+    connection: &Connection,
+    limit: i64,
+) -> Result<Vec<RecentPaper>, AppError> {
+    let mut statement = connection.prepare(
+        "WITH paper_activity AS (
+           SELECT paper_id, MAX(updated_at) AS updated_at
+           FROM (
+             SELECT paper_id, updated_at FROM project_papers
+             UNION ALL SELECT paper_id, updated_at FROM knowledge_entries
+             UNION ALL SELECT paper_id, updated_at FROM notes
+           )
+           GROUP BY paper_id
+         )
+         SELECT p.id, p.title,
+                COALESCE((
+                  SELECT recent.title || CASE WHEN recent.content_md = '' THEN '' ELSE ' · ' || substr(recent.content_md, 1, 140) END
+                  FROM (
+                    SELECT title, content_md, updated_at FROM notes WHERE paper_id = p.id
+                    UNION ALL
+                    SELECT title, content_md, updated_at FROM knowledge_entries WHERE paper_id = p.id
+                  ) recent
+                  ORDER BY recent.updated_at DESC LIMIT 1
+                ), NULLIF(p.creators_display, ''), NULLIF(p.publication_title, ''), '打开论文工作台'),
+                GROUP_CONCAT(DISTINCT pp.project_id), activity.updated_at
+         FROM paper_activity activity
+         JOIN papers p ON p.id = activity.paper_id
+         JOIN project_papers pp ON pp.paper_id = p.id
+         GROUP BY p.id, p.title, p.creators_display, p.publication_title, activity.updated_at
+         ORDER BY activity.updated_at DESC
+         LIMIT ?1",
+    )?;
+    let rows = statement.query_map([limit.clamp(1, 20)], |row| {
+        Ok(RecentPaper {
+            paper_id: row.get(0)?,
+            title: row.get(1)?,
+            snippet: row.get(2)?,
+            project_ids: row
+                .get::<_, String>(3)?
+                .split(',')
+                .filter(|value| !value.is_empty())
+                .map(ToString::to_string)
+                .collect(),
+            updated_at: row.get(4)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
 
 pub fn search(
     connection: &Connection,
@@ -80,14 +129,14 @@ pub fn search(
             "EXISTS(SELECT 1 FROM project_papers pp WHERE pp.paper_id = sd.paper_id AND pp.importance = {parameter})"
         ));
     }
-    if let Some(role) = request
-        .project_role
+    if let Some(tag) = request
+        .project_tag
         .as_deref()
         .filter(|value| !value.is_empty())
     {
-        let parameter = bind(&mut values, Value::Text(role.to_string()));
+        let parameter = bind(&mut values, Value::Text(tag.to_string()));
         where_parts.push(format!(
-            "EXISTS(SELECT 1 FROM project_papers pp WHERE pp.paper_id = sd.paper_id AND pp.project_role = {parameter})"
+            "EXISTS(SELECT 1 FROM project_paper_tags ppt WHERE ppt.paper_id = sd.paper_id AND ppt.tag = {parameter})"
         ));
     }
     if let Some(year) = request.year_from {

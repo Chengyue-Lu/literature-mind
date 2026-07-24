@@ -12,7 +12,7 @@ pub struct SearchRequest {
     pub module_id: Option<String>,
     pub reading_level: Option<i64>,
     pub importance: Option<i64>,
-    pub project_role: Option<String>,
+    pub project_tag: Option<String>,
     pub year_from: Option<i64>,
     pub year_to: Option<i64>,
     pub publication_title: Option<String>,
@@ -43,6 +43,16 @@ pub struct SearchResponse {
     pub next_offset: i64,
     pub has_more: bool,
     pub elapsed_ms: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentPaper {
+    pub paper_id: String,
+    pub title: String,
+    pub snippet: String,
+    pub project_ids: Vec<String>,
+    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

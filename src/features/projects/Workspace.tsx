@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 
 import type { AppPreferences, AppStatus, BackupInfo } from "../../types/app";
 import type { ImportedPaper } from "../../types/library";
@@ -11,6 +11,7 @@ import type { ZoteroCollectionItem } from "../../types/sync";
 import type { DetailTab } from "../knowledge/PaperDetailDialog";
 import type {
   GraphNode,
+  ModuleEvidenceBoard,
   Project,
   ProjectGraph,
   ResearchModule,
@@ -67,6 +68,9 @@ const PaperDetailDialog = lazy(() =>
 const StandaloneNotesDialog = lazy(() =>
   import("../knowledge/StandaloneNotesDialog").then((module) => ({ default: module.StandaloneNotesDialog })),
 );
+const ResearchBoardWorkspace = lazy(() =>
+  import("../boards/ResearchBoardWorkspace").then((module) => ({ default: module.ResearchBoardWorkspace })),
+);
 
 interface Selection {
   type: "project" | "module" | "paper" | "knowledge" | "standalone_note" | "external_paper";
@@ -82,6 +86,20 @@ interface PaperDetailTarget {
 
 type WorkspaceMode = AppPreferences["workspaceMode"];
 
+interface NavigationLocation {
+  workspaceMode: WorkspaceMode;
+  projectId: string | null;
+  viewLevel: WorkspaceLevel;
+  moduleId: string | null;
+  paperId: string | null;
+  noteId: string | null;
+  detailTarget: PaperDetailTarget | null;
+}
+
+function navigationLocationKey(location: NavigationLocation) {
+  return [location.workspaceMode, location.projectId, location.viewLevel, location.moduleId, location.paperId, location.noteId, location.detailTarget?.initialTab].join(":");
+}
+
 export function Workspace({
   appStatus,
   zoteroConnected,
@@ -96,6 +114,7 @@ export function Workspace({
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
   const [modules, setModules] = useState<ResearchModule[]>([]);
   const [graph, setGraph] = useState<ProjectGraph | null>(null);
+  const [evidenceBoard, setEvidenceBoard] = useState<ModuleEvidenceBoard | null>(null);
   const [viewLevel, setViewLevel] = useState<WorkspaceLevel>("universe");
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("home");
   const [activeModuleId, setActiveModuleId] = useState<string | null>(null);
@@ -105,9 +124,12 @@ export function Workspace({
   const [titleLanguage, setTitleLanguage] = useState<TitleLanguage>("english");
   const [motionLevel, setMotionLevel] = useState<MotionLevel>("subtle");
   const [rememberWorkspace, setRememberWorkspace] = useState(true);
-  const [uiScale, setUiScale] = useState<AppPreferences["uiScale"]>("100");
+  const [fontScale, setFontScale] = useState<AppPreferences["fontScale"]>("100");
   const [uiDensity, setUiDensity] = useState<AppPreferences["uiDensity"]>("balanced");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
+  const [inspectorWidth, setInspectorWidth] = useState(292);
+  const [navigationCounts, setNavigationCounts] = useState({ back: 0, forward: 0 });
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [workspaceViews, setWorkspaceViews] = useState<Record<string, WorkspaceViewState>>({});
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -122,13 +144,16 @@ export function Workspace({
   const [localSearchMode, setLocalSearchMode] = useState<"search" | "add">("search");
   const [detailTarget, setDetailTarget] = useState<PaperDetailTarget | null>(null);
   const [pendingPaperTarget, setPendingPaperTarget] = useState<PaperDetailTarget | null>(null);
-  const [standaloneNotesOpen, setStandaloneNotesOpen] = useState(false);
   const [focusedStandaloneNoteId, setFocusedStandaloneNoteId] = useState<string | undefined>();
   const [standaloneNotePreset, setStandaloneNotePreset] = useState<StandaloneNoteCreationPreset | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const backgroundCheckedProjects = useRef(new Set<string>());
   const workspaceViewsRef = useRef<Record<string, WorkspaceViewState>>({});
+  const backHistoryRef = useRef<NavigationLocation[]>([]);
+  const forwardHistoryRef = useRef<NavigationLocation[]>([]);
+  const currentNavigationRef = useRef<NavigationLocation | null>(null);
+  const restoringNavigationRef = useRef(false);
 
   const currentProject = useMemo(
     () => projects.find((project) => project.id === currentProjectId) ?? null,
@@ -156,6 +181,18 @@ export function Workspace({
         : null,
     [modules, selection],
   );
+
+  const openPaperImport = (source: "library" | "zotero" = "library") => {
+    setSelectedCollection(null);
+    if (source === "zotero") {
+      setLocalSearchOpen(false);
+      setSearchOpen(true);
+      return;
+    }
+    setSearchOpen(false);
+    setLocalSearchMode("add");
+    setLocalSearchOpen(true);
+  };
   const selectedPaper = useMemo(
     () =>
       selection?.type === "paper"
@@ -225,24 +262,33 @@ export function Workspace({
     }
     return [...targets.values()];
   }, [graph, projects, standaloneNotes, standaloneScopeModules]);
+  const boardTargets = useMemo(
+    () => standaloneTargets.filter((target) => target.targetType !== "standalone_note"
+      || standaloneNotes.some((note) => note.id === target.targetRefId && (!note.projectId || note.projectId === currentProjectId))),
+    [currentProjectId, standaloneNotes, standaloneTargets],
+  );
 
   const preferences = useMemo<AppPreferences>(() => ({
     titleLanguage,
     motionLevel,
     rememberWorkspace,
-    uiScale,
+    fontScale,
     uiDensity,
     sidebarCollapsed,
+    inspectorCollapsed,
+    inspectorWidth,
     workspaceMode,
-  }), [motionLevel, rememberWorkspace, sidebarCollapsed, titleLanguage, uiDensity, uiScale, workspaceMode]);
+  }), [fontScale, inspectorCollapsed, inspectorWidth, motionLevel, rememberWorkspace, sidebarCollapsed, titleLanguage, uiDensity, workspaceMode]);
 
   const applyPreferences = useCallback((next: AppPreferences) => {
     setTitleLanguage(next.titleLanguage);
     setMotionLevel(next.motionLevel);
     setRememberWorkspace(next.rememberWorkspace);
-    setUiScale(next.uiScale);
+    setFontScale(next.fontScale);
     setUiDensity(next.uiDensity);
     setSidebarCollapsed(next.sidebarCollapsed);
+    setInspectorCollapsed(next.inspectorCollapsed);
+    setInspectorWidth(next.inspectorWidth);
     setWorkspaceMode(next.workspaceMode);
   }, []);
 
@@ -296,6 +342,14 @@ export function Workspace({
     });
   }, [currentProjectId]);
 
+  const refreshEvidenceBoard = useCallback(async () => {
+    if (!activeModuleId || activeModuleId === UNASSIGNED_MODULE_ID) {
+      setEvidenceBoard(null);
+      return;
+    }
+    setEvidenceBoard(await workspaceApi.getModuleEvidenceBoard(activeModuleId));
+  }, [activeModuleId]);
+
   useEffect(() => {
     let cancelled = false;
     void Promise.all([
@@ -329,9 +383,11 @@ export function Workspace({
         setTitleLanguage(preferences.titleLanguage);
         setMotionLevel(preferences.motionLevel);
         setRememberWorkspace(preferences.rememberWorkspace);
-        setUiScale(preferences.uiScale);
+        setFontScale(preferences.fontScale);
         setUiDensity(preferences.uiDensity);
         setSidebarCollapsed(preferences.sidebarCollapsed);
+        setInspectorCollapsed(preferences.inspectorCollapsed);
+        setInspectorWidth(preferences.inspectorWidth);
         setCurrentProjectId(projectId);
         setViewLevel(level);
         setActiveModuleId(level === "module" || level === "paper" ? session.moduleId : null);
@@ -355,16 +411,22 @@ export function Workspace({
   }, [refreshStandaloneNotes]);
 
   useEffect(() => {
-    if (!standaloneNotesOpen) return;
+    if (workspaceMode !== "notes") return;
     void Promise.all(projects.map((project) => workspaceApi.listModules(project.id)))
       .then((groups) => setStandaloneScopeModules(groups.flat()))
       .catch((reason) => setError(String(reason)));
-  }, [projects, standaloneNotesOpen]);
+  }, [projects, workspaceMode]);
 
   useEffect(() => {
     if (!workspaceReady) return;
     void refreshCurrentWorkspace().catch((reason: unknown) => setError(String(reason)));
   }, [refreshCurrentWorkspace, workspaceReady]);
+
+  useEffect(() => {
+    if (!workspaceReady || workspaceMode !== "evidence") return;
+    setEvidenceBoard(null);
+    void refreshEvidenceBoard().catch((reason: unknown) => setError(String(reason)));
+  }, [refreshEvidenceBoard, workspaceMode, workspaceReady]);
 
   useEffect(() => {
     if (!pendingPaperTarget || !graph || graph.projectId !== currentProjectId) return;
@@ -395,6 +457,37 @@ export function Workspace({
     }, 220);
     return () => window.clearTimeout(timer);
   }, [activeModuleId, activePaperId, currentProjectId, rememberWorkspace, viewLevel, workspaceReady]);
+
+  useEffect(() => {
+    if (!workspaceReady) return;
+    const next: NavigationLocation = {
+      workspaceMode,
+      projectId: currentProjectId,
+      viewLevel,
+      moduleId: activeModuleId,
+      paperId: activePaperId,
+      noteId: focusedStandaloneNoteId ?? null,
+      detailTarget,
+    };
+    const previous = currentNavigationRef.current;
+    if (!previous) {
+      currentNavigationRef.current = next;
+      return;
+    }
+    if (navigationLocationKey(previous) === navigationLocationKey(next)) {
+      currentNavigationRef.current = next;
+      return;
+    }
+    if (restoringNavigationRef.current) {
+      restoringNavigationRef.current = false;
+      currentNavigationRef.current = next;
+      return;
+    }
+    backHistoryRef.current = [...backHistoryRef.current.slice(-48), previous];
+    forwardHistoryRef.current = [];
+    currentNavigationRef.current = next;
+    setNavigationCounts({ back: backHistoryRef.current.length, forward: 0 });
+  }, [activeModuleId, activePaperId, currentProjectId, detailTarget, focusedStandaloneNoteId, viewLevel, workspaceMode, workspaceReady]);
 
   useEffect(() => {
     if (!workspaceReady || !graph || graph.projectId !== currentProjectId) return;
@@ -672,7 +765,10 @@ export function Workspace({
   const openStandaloneNotes = (focusNoteId?: string, preset = notePresetForCurrentLayer()) => {
     setFocusedStandaloneNoteId(focusNoteId);
     setStandaloneNotePreset(preset);
-    setStandaloneNotesOpen(true);
+    setWorkspaceMode("notes");
+    setSelection(null);
+    setSettingsOpen(false);
+    void persistPreferences({ workspaceMode: "notes" });
   };
 
   const createStandaloneNoteForLayer = (target?: GraphNode) => {
@@ -795,20 +891,75 @@ export function Workspace({
     }
   };
 
+  const applyNavigationLocation = (location: NavigationLocation) => {
+    restoringNavigationRef.current = true;
+    setCurrentProjectId(location.projectId);
+    setWorkspaceMode(location.workspaceMode);
+    setViewLevel(location.viewLevel);
+    setActiveModuleId(location.moduleId);
+    setActivePaperId(location.paperId);
+    setFocusedStandaloneNoteId(location.noteId ?? undefined);
+    setDetailTarget(location.detailTarget);
+    setPendingPaperTarget(null);
+    setSelection(null);
+    setSettingsOpen(false);
+    void persistPreferences({ workspaceMode: location.workspaceMode });
+  };
+
+  const navigateBack = () => {
+    const target = backHistoryRef.current.at(-1);
+    const current = currentNavigationRef.current;
+    if (!target || !current) return;
+    backHistoryRef.current = backHistoryRef.current.slice(0, -1);
+    forwardHistoryRef.current = [current, ...forwardHistoryRef.current].slice(0, 50);
+    setNavigationCounts({ back: backHistoryRef.current.length, forward: forwardHistoryRef.current.length });
+    applyNavigationLocation(target);
+  };
+
+  const navigateForward = () => {
+    const target = forwardHistoryRef.current[0];
+    const current = currentNavigationRef.current;
+    if (!target || !current) return;
+    forwardHistoryRef.current = forwardHistoryRef.current.slice(1);
+    backHistoryRef.current = [...backHistoryRef.current.slice(-49), current];
+    setNavigationCounts({ back: backHistoryRef.current.length, forward: forwardHistoryRef.current.length });
+    applyNavigationLocation(target);
+  };
+
+  const beginInspectorResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = inspectorWidth;
+    let nextWidth = startWidth;
+    const move = (moveEvent: PointerEvent) => {
+      nextWidth = Math.max(240, Math.min(520, startWidth + startX - moveEvent.clientX));
+      setInspectorWidth(nextWidth);
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      void persistPreferences({ inspectorWidth: nextWidth });
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop, { once: true });
+  };
+
   return (
     <main
-      className={`workspace-shell density-${uiDensity}${sidebarCollapsed ? " sidebar-collapsed" : ""}`}
+      className={`workspace-shell mode-${workspaceMode} density-${uiDensity}${sidebarCollapsed ? " sidebar-collapsed" : ""}${inspectorCollapsed ? " inspector-collapsed" : ""}`}
       style={{
-        "--workspace-ui-scale": Number(uiScale) / 100,
-        zoom: Number(uiScale) / 100,
-        width: `${10_000 / Number(uiScale)}%`,
-        height: `${10_000 / Number(uiScale)}vh`,
+        "--ui-font-scale": Number(fontScale) / 100,
+        "--workspace-inspector-width": `${inspectorWidth}px`,
       } as CSSProperties}
     >
       <header className="workspace-topbar">
         <div className="brand-lockup">
           <span className="brand-mark">LM</span>
           <strong>LiteratureMind</strong>
+        </div>
+        <div className="navigation-history" aria-label="导航历史">
+          <button className="secondary" type="button" title="后退" aria-label="后退" disabled={!navigationCounts.back} onClick={navigateBack}>←</button>
+          <button className="secondary" type="button" title="前进" aria-label="前进" disabled={!navigationCounts.forward} onClick={navigateForward}>→</button>
         </div>
         <select
           className="project-switcher"
@@ -839,13 +990,9 @@ export function Workspace({
           className="topbar-add-paper"
           type="button"
           disabled={!currentProject || currentProject.status === "archived"}
-          title={!zoteroConnected ? "Zotero 当前显示为离线；仍可点击后查看明确错误" : undefined}
-          onClick={() => {
-            setSelectedCollection(null);
-            setSearchOpen(true);
-          }}
+          onClick={() => openPaperImport()}
         >
-          添加 Zotero 文献
+          添加文献
         </button>
         <button className="secondary topbar-search" type="button" onClick={() => { setLocalSearchMode("search"); setLocalSearchOpen(true); }}>
           本地搜索
@@ -870,13 +1017,23 @@ export function Workspace({
           onClick={() => {
             setSettingsOpen((current) => !current);
             setSelection(null);
+            if (inspectorCollapsed) void persistPreferences({ inspectorCollapsed: false });
           }}
         >
           设置
         </button>
+        <button
+          className="secondary topbar-inspector"
+          type="button"
+          title={inspectorCollapsed ? "展开右侧栏" : "折叠右侧栏"}
+          aria-label={inspectorCollapsed ? "展开右侧栏" : "折叠右侧栏"}
+          onClick={() => void persistPreferences({ inspectorCollapsed: !inspectorCollapsed })}
+        >
+          {inspectorCollapsed ? "展栏" : "收栏"}
+        </button>
       </header>
 
-      <div className={`workspace-main${settingsOpen || selection ? " inspector-open" : ""}`}>
+      <div className={`workspace-main${!inspectorCollapsed && (settingsOpen || selection) ? " inspector-open" : ""}`}>
         <aside className="workspace-sidebar">
           <nav className="workspace-primary-nav" aria-label="主工作区">
             {([
@@ -884,13 +1041,15 @@ export function Workspace({
               ["structure", "S", "项目结构"],
               ["evidence", "E", "证据板"],
               ["graph", "G", "融合图谱"],
+              ["notes", "N", "独立笔记"],
+              ["board", "B", "空间研究板"],
               ["paper", "P", "论文工作台"],
             ] as const).map(([mode, glyph, label]) => (
               <button
                 key={mode}
                 type="button"
                 className={workspaceMode === mode ? "is-active" : ""}
-                disabled={mode !== "home" && (!currentProject || (mode === "paper" && !activePaperId))}
+                disabled={mode !== "home" && mode !== "notes" && (!currentProject || (mode === "paper" && !activePaperId))}
                 title={label}
                 onClick={() => openWorkspaceMode(mode)}
               >
@@ -1029,6 +1188,7 @@ export function Workspace({
               standaloneNotes={standaloneNotes}
               titleLanguage={titleLanguage}
               onCreateModule={() => setEditor({ kind: "new-module", projectId: currentProject.id, parentId: null })}
+              onEditModule={(module) => setEditor({ kind: "edit-module", module })}
               onOpenModule={(moduleId) => {
                 setActiveModuleId(moduleId);
                 setViewLevel("module");
@@ -1044,6 +1204,7 @@ export function Workspace({
               graph={graph}
               modules={modules}
               activeModuleId={activeModuleId}
+              board={evidenceBoard}
               notes={standaloneNotes}
               titleLanguage={titleLanguage}
               onModuleChange={(moduleId) => {
@@ -1054,9 +1215,67 @@ export function Workspace({
               onOpenPaper={(paper) => openPaperWorkbench(paper.refId)}
               onOpenNote={(noteId) => openStandaloneNotes(noteId)}
               onShowGraph={() => openWorkspaceMode("graph")}
-              onAddZoteroPaper={() => { setSelectedCollection(null); setSearchOpen(true); }}
-              onAddFromLibrary={() => { setLocalSearchMode("add"); setLocalSearchOpen(true); }}
+              onAddPaper={() => openPaperImport()}
+              onBoardChanged={async () => {
+                await refreshCurrentWorkspace();
+                await refreshEvidenceBoard();
+                if (currentProjectId) await refreshProjects(currentProjectId);
+              }}
             />
+          ) : workspaceMode === "board" && currentProjectId ? (
+            <Suspense fallback={<div className="detail-empty">正在打开空间研究板…</div>}>
+              <ResearchBoardWorkspace
+                projectId={currentProjectId}
+                projectName={currentProject?.name ?? "当前项目"}
+                moduleId={activeModuleId === UNASSIGNED_MODULE_ID ? null : activeModuleId}
+                modules={modules.map(({ id, name }) => ({ id, name }))}
+                availableTargets={boardTargets}
+                onOpenReference={(targetType, targetRefId) => {
+                  if (targetType === "note") {
+                    openStandaloneNotes(targetRefId);
+                    return;
+                  }
+                  if (targetType === "paper") {
+                    openPaperWorkbench(targetRefId);
+                    return;
+                  }
+                  const knowledgeNode = graph?.nodes.find((node) => node.nodeType === "knowledge" && node.refId === targetRefId);
+                  if (knowledgeNode?.parentRefId) openPaperWorkbench(knowledgeNode.parentRefId, "knowledge", currentProjectId, targetRefId);
+                }}
+              />
+            </Suspense>
+          ) : workspaceMode === "notes" ? (
+            <Suspense fallback={<div className="detail-empty">正在打开独立笔记…</div>}>
+              <StandaloneNotesDialog
+                embedded
+                focusNoteId={focusedStandaloneNoteId}
+                creationPreset={standaloneNotePreset}
+                projects={projects}
+                modules={standaloneScopeModules}
+                availableTargets={standaloneTargets}
+                onChanged={() => { void refreshStandaloneNotes().catch((reason) => setError(String(reason))); }}
+                onClose={() => {
+                  setFocusedStandaloneNoteId(undefined);
+                  setStandaloneNotePreset(undefined);
+                  if (backHistoryRef.current.length) navigateBack();
+                  else openWorkspaceMode(currentProjectId ? (activeModuleId ? "evidence" : "structure") : "home");
+                }}
+                onOpenReference={(targetType, targetRefId) => {
+                  if (targetType === "paper") {
+                    openPaperWorkbench(targetRefId);
+                    return;
+                  }
+                  if (targetType === "module") {
+                    setActiveModuleId(targetRefId);
+                    setViewLevel("module");
+                    openWorkspaceMode("evidence");
+                    return;
+                  }
+                  const knowledgeNode = graph?.nodes.find((node) => node.nodeType === "knowledge" && node.refId === targetRefId);
+                  if (knowledgeNode?.parentRefId) openPaperWorkbench(knowledgeNode.parentRefId, "knowledge", currentProjectId, targetRefId);
+                }}
+              />
+            </Suspense>
           ) : workspaceMode === "paper" && activePaperId && detailTarget ? (
             <Suspense fallback={<div className="detail-empty">正在打开论文工作台…</div>}>
               <PaperDetailDialog
@@ -1102,8 +1321,7 @@ export function Workspace({
               onMotionLevelChange={(level) => {
                 void persistPreferences({ motionLevel: level });
               }}
-              onAddZoteroPaper={() => { setSelectedCollection(null); setSearchOpen(true); }}
-              onAddFromLibrary={() => { setLocalSearchMode("add"); setLocalSearchOpen(true); }}
+              onAddPaper={() => openPaperImport()}
               onCreateStandaloneNote={createStandaloneNoteForLayer}
               onOpenStandaloneNote={(id) => openStandaloneNotes(id)}
               canAddPaper={Boolean(currentProject && currentProject.status !== "archived")}
@@ -1212,7 +1430,9 @@ export function Workspace({
           )}
         </section>
 
-        <aside className="workspace-inspector">
+        <aside className="workspace-inspector" aria-hidden={inspectorCollapsed}>
+          <div className="inspector-resize-handle" role="separator" aria-label="调整右侧栏宽度" aria-orientation="vertical" onPointerDown={beginInspectorResize} />
+          <button className="inspector-collapse-button" type="button" title="折叠右侧栏" aria-label="折叠右侧栏" onClick={() => void persistPreferences({ inspectorCollapsed: true })}>›</button>
           {settingsOpen ? (
             <div className="inspector-content">
               <span className="eyebrow">Settings</span>
@@ -1227,12 +1447,12 @@ export function Workspace({
               </dl>
               <h3>界面状态</h3>
               <label className="inspector-field">
-                <span>显示大小</span>
-                <select value={uiScale} onChange={(event) => void persistPreferences({ uiScale: event.target.value as AppPreferences["uiScale"] })}>
-                  <option value="90">90% · 紧凑屏幕</option>
+                <span>全局字号</span>
+                <select value={fontScale} onChange={(event) => void persistPreferences({ fontScale: event.target.value as AppPreferences["fontScale"] })}>
+                  <option value="90">90% · 较小</option>
                   <option value="100">100% · 默认</option>
                   <option value="110">110% · 放大</option>
-                  <option value="125">125% · 大字</option>
+                  <option value="120">120% · 大字</option>
                 </select>
               </label>
               <label className="inspector-field">
@@ -1290,8 +1510,7 @@ export function Workspace({
           ) : !selection ? (
             <div className="inspector-content level-overview">
               <span className="eyebrow">Current level overview</span>
-              <h2>{{ home: "工作区首页", structure: currentProject?.name ?? "项目结构", evidence: activeModule?.name ?? "模块证据板", graph: "项目融合图谱", paper: focusedPaperTitle || "论文工作台" }[workspaceMode]}</h2>
-              <p>{{ home: "最近编辑的项目、文献与独立笔记集中在首页。", structure: "展开模块即可浏览其全部文献标题和笔记标题。", evidence: "按研究角色编排当前模块材料，需要关系视角时再切换图谱。", graph: "文献、模块和笔记在同一图谱中显示；点击空白即可取消选择。", paper: "论文阅读、关键条目、笔记、局部关系和来源信息在同一工作台完成。" }[workspaceMode]}</p>
+              <h2>{{ home: "工作区首页", structure: currentProject?.name ?? "项目结构", evidence: activeModule?.name ?? "模块证据板", graph: "项目融合图谱", notes: "独立笔记", paper: focusedPaperTitle || "论文工作台", board: "空间研究板" }[workspaceMode]}</h2>
               <dl>
                 <dt>当前项目</dt><dd>{currentProject?.name ?? "未选择"}</dd>
                 <dt>模块</dt><dd>{modules.length}</dd>
@@ -1300,8 +1519,7 @@ export function Workspace({
               </dl>
               {workspaceMode !== "home" && currentProject?.status !== "archived" ? (
                 <div className="overview-actions">
-                  <button type="button" onClick={() => { setSelectedCollection(null); setSearchOpen(true); }}>添加 Zotero 文献</button>
-                  <button className="secondary" type="button" onClick={() => { setLocalSearchMode("add"); setLocalSearchOpen(true); }}>从总文献库添加</button>
+                  <button type="button" onClick={() => openPaperImport()}>添加文献</button>
                 </div>
               ) : null}
               <button className="secondary full-width" type="button" onClick={() => createStandaloneNoteForLayer(workspaceMode === "paper" ? focusedPaperNode ?? undefined : undefined)}>在当前层新建独立笔记</button>
@@ -1524,6 +1742,7 @@ export function Workspace({
           project={currentProject}
           modules={modules}
           initialCollection={selectedCollection}
+          onOpenLibrary={() => openPaperImport("library")}
           onClose={() => {
             setSearchOpen(false);
             setSelectedCollection(null);
@@ -1536,20 +1755,6 @@ export function Workspace({
         />
       ) : null}
 
-      {standaloneNotesOpen ? (
-        <Suspense fallback={<div className="modal-backdrop"><div className="detail-empty">正在打开独立笔记…</div></div>}>
-          <StandaloneNotesDialog
-            focusNoteId={focusedStandaloneNoteId}
-            creationPreset={standaloneNotePreset}
-            projects={projects}
-            modules={standaloneScopeModules}
-            availableTargets={standaloneTargets}
-            onChanged={() => { void refreshStandaloneNotes().catch((reason) => setError(String(reason))); }}
-            onClose={() => { setStandaloneNotesOpen(false); setFocusedStandaloneNoteId(undefined); setStandaloneNotePreset(undefined); }}
-          />
-        </Suspense>
-      ) : null}
-
       {localSearchOpen ? (
         <LocalSearchDialog
           preferAddToCurrentProject={localSearchMode === "add"}
@@ -1557,6 +1762,7 @@ export function Workspace({
           currentPaperId={selectedPaper?.refId ?? activePaperId}
           projects={projects}
           modules={modules}
+          onOpenZotero={localSearchMode === "add" ? () => openPaperImport("zotero") : undefined}
           onClose={() => setLocalSearchOpen(false)}
           onProjectChanged={async () => {
             await refreshProjects(currentProjectId ?? undefined);

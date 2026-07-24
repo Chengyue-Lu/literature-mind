@@ -134,6 +134,7 @@ fn relations_enforce_scope_duplicates_external_nodes_and_safe_delete() {
         &paths,
         first_project.id.clone(),
         "paper-c".to_string(),
+        Vec::new(),
     )
     .expect("explicit add should succeed");
     assert!(joined

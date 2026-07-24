@@ -1,4 +1,5 @@
 pub mod app;
+pub mod board;
 pub mod export;
 pub mod knowledge;
 pub mod library;

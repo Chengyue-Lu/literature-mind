@@ -122,7 +122,14 @@ pub fn import_paper(
         &input.project_id,
         &paper_id,
         input.importance,
-        &input.project_role,
+        "supporting",
+        &now,
+    )?;
+    repository::replace_project_tags(
+        &transaction,
+        &input.project_id,
+        &paper_id,
+        &input.tags,
         &now,
     )?;
     repository::replace_project_modules(
@@ -256,21 +263,17 @@ fn validate_import(connection: &Connection, input: &ImportPaperInput) -> Result<
     if !(1..=5).contains(&input.importance) {
         return Err(AppError::Validation("项目重要度必须为 1–5".to_string()));
     }
-    const ROLES: &[&str] = &[
-        "core",
-        "supporting",
-        "review",
-        "method",
-        "data",
-        "validation",
-        "comparison",
-        "candidate",
-    ];
-    if !ROLES.contains(&input.project_role.as_str()) {
-        return Err(AppError::Validation(format!(
-            "未知项目角色 {}",
-            input.project_role
-        )));
+    if input.tags.len() > 20 {
+        return Err(AppError::Validation("项目标签不能超过 20 个".to_string()));
+    }
+    let mut unique_tags = HashSet::new();
+    for tag in &input.tags {
+        let tag = tag.trim();
+        if tag.is_empty() || tag.chars().count() > 24 || !unique_tags.insert(tag) {
+            return Err(AppError::Validation(
+                "项目标签为空、重复或超过 24 字符".to_string(),
+            ));
+        }
     }
     let mut unique = HashSet::new();
     for module_id in &input.module_ids {

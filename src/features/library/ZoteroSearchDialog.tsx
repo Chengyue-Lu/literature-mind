@@ -4,12 +4,16 @@ import type { ImportedPaper, PaperAttachment, ZoteroSearchResult } from "../../t
 import type { Project, ResearchModule } from "../../types/workspace";
 import type { ZoteroCollectionItem } from "../../types/sync";
 import { toErrorMessage } from "../zotero/probeApi";
+import { knowledgeApi } from "../knowledge/knowledgeApi";
 import { libraryApi } from "./libraryApi";
+
+const DEFAULT_PROJECT_TAGS = ["核心", "综述", "方法", "数据", "验证", "比较", "候选"];
 
 interface ZoteroSearchDialogProps {
   project: Project;
   modules: ResearchModule[];
   onClose: () => void;
+  onOpenLibrary?: () => void;
   onImported: (paper: ImportedPaper) => Promise<void>;
   initialCollection?: ZoteroCollectionItem | null;
 }
@@ -18,6 +22,7 @@ export function ZoteroSearchDialog({
   project,
   modules,
   onClose,
+  onOpenLibrary,
   onImported,
   initialCollection = null,
 }: ZoteroSearchDialogProps) {
@@ -26,7 +31,8 @@ export function ZoteroSearchDialog({
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [moduleIds, setModuleIds] = useState<string[]>([]);
   const [importance, setImportance] = useState(3);
-  const [projectRole, setProjectRole] = useState("supporting");
+  const [tags, setTags] = useState<string[]>([]);
+  const [commonTags, setCommonTags] = useState<string[]>(DEFAULT_PROJECT_TAGS);
   const [attachments, setAttachments] = useState<PaperAttachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [searched, setSearched] = useState(false);
@@ -70,9 +76,16 @@ export function ZoteroSearchDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    void knowledgeApi.listProjectPaperTags(project.id)
+      .then((loaded) => setCommonTags([...new Set([...loaded, ...DEFAULT_PROJECT_TAGS])].slice(0, 16)))
+      .catch(() => undefined);
+  }, [project.id]);
+
   const selectResult = async (result: ZoteroSearchResult) => {
     setSelectedKey(result.itemKey);
     setModuleIds([]);
+    setTags([]);
     setAttachments([]);
     setError("");
     if (result.localPaperId) {
@@ -97,7 +110,7 @@ export function ZoteroSearchDialog({
         moduleIds,
         itemKey: selected.itemKey,
         importance,
-        projectRole,
+        tags,
       });
       await onImported(imported);
       setResults((current) =>
@@ -124,12 +137,16 @@ export function ZoteroSearchDialog({
       <section className="zotero-search-dialog">
         <header className="search-dialog-header">
           <div>
-            <span className="eyebrow">Zotero Local API / GET only</span>
-            <h2>添加 Zotero 文献</h2>
+            <span className="eyebrow">Paper source</span>
+            <h2>添加文献</h2>
             <p>搜索结果将加入“{project.name}”；Zotero 原库始终只读。</p>
           </div>
           <button className="secondary" type="button" onClick={onClose}>关闭</button>
         </header>
+        <div className="paper-source-tabs" role="tablist" aria-label="文献来源">
+          <button role="tab" aria-selected="false" type="button" onClick={onOpenLibrary}>总文献库</button>
+          <button className="is-active" role="tab" aria-selected="true" type="button">Zotero</button>
+        </div>
 
         <form
           className="zotero-search-form"
@@ -202,15 +219,11 @@ export function ZoteroSearchDialog({
                     {[1, 2, 3, 4, 5].map((value) => <option value={value} key={value}>{value}</option>)}
                   </select>
                 </label>
-                <label>
-                  <span>项目角色</span>
-                  <select value={projectRole} onChange={(event) => setProjectRole(event.target.value)}>
-                    {[
-                      "core", "supporting", "review", "method", "data",
-                      "validation", "comparison", "candidate",
-                    ].map((role) => <option value={role} key={role}>{role}</option>)}
-                  </select>
-                </label>
+                <fieldset className="project-tag-picker">
+                  <legend>项目标签（可选）</legend>
+                  <div>{commonTags.map((tag) => <button className={tags.includes(tag) ? "is-selected" : ""} type="button" aria-pressed={tags.includes(tag)} key={tag} onClick={() => setTags((current) => current.includes(tag) ? current.filter((value) => value !== tag) : [...current, tag])}>{tag}</button>)}</div>
+                  <small>可以不添加；标签只用于当前项目，不改变 Zotero 原始标签。</small>
+                </fieldset>
                 <fieldset>
                   <legend>目标模块（可多选）</legend>
                   {modules.length ? modules.map((module) => (

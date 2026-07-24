@@ -22,8 +22,7 @@ interface GraphCanvasProps {
   onActivateNode: (node: GraphNode) => void;
   onTitleLanguageChange: (language: TitleLanguage) => void;
   onMotionLevelChange: (level: MotionLevel) => void;
-  onAddZoteroPaper: () => void;
-  onAddFromLibrary: () => void;
+  onAddPaper: () => void;
   onCreateStandaloneNote: (target?: GraphNode) => void;
   onOpenStandaloneNote: (noteId: string) => void;
   canAddPaper: boolean;
@@ -695,8 +694,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           {contextMenu.kind === "canvas" ? (
             <>
               <strong>当前层级</strong>
-              <button type="button" disabled={!props.canAddPaper} onClick={() => { props.onAddZoteroPaper(); setContextMenu(null); }}>从 Zotero 添加文献</button>
-              <button type="button" disabled={!props.canAddPaper} onClick={() => { props.onAddFromLibrary(); setContextMenu(null); }}>从总文献库添加</button>
+              <button type="button" disabled={!props.canAddPaper} onClick={() => { props.onAddPaper(); setContextMenu(null); }}>添加文献</button>
               <button type="button" onClick={() => { props.onCreateStandaloneNote(); setContextMenu(null); }}>在当前层新建笔记</button>
               <button type="button" onClick={() => { centerVisible(); setContextMenu(null); }}>居中当前层级</button>
             </>

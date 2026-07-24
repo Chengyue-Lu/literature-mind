@@ -22,6 +22,47 @@ export interface ResearchModule {
   updatedAt: string;
 }
 
+export interface EvidenceLane {
+  id: string;
+  moduleId: string;
+  title: string;
+  description: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EvidenceAssignment {
+  paperId: string;
+  laneId: string | null;
+}
+
+export interface NoteEvidenceAssignment {
+  noteId: string;
+  laneId: string | null;
+}
+
+export interface EvidenceItemInput {
+  itemType: "paper" | "note";
+  id: string;
+}
+
+export interface ModuleEvidenceBoard {
+  moduleId: string;
+  lanes: EvidenceLane[];
+  assignments: EvidenceAssignment[];
+  noteAssignments: NoteEvidenceAssignment[];
+}
+
+export interface PaperDeletionImpact {
+  projectCount: number;
+  moduleCount: number;
+  noteCount: number;
+  knowledgeCount: number;
+  relationCount: number;
+  boardItemCount: number;
+}
+
 export interface GraphNode {
   nodeType: "project" | "module" | "paper" | "knowledge" | "standalone_note" | "external_paper";
   refId: string;

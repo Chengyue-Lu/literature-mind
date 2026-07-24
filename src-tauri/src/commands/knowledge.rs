@@ -2,7 +2,8 @@ use tauri::State;
 
 use crate::models::knowledge::{
     KnowledgeEntry, KnowledgeEntryInput, Note, NoteInput, PaperInfo, PaperProjectMembership,
-    StandaloneNote, StandaloneNoteInput, StandaloneNotePositionInput, UpdatePaperProjectInput,
+    StandaloneNote, StandaloneNoteInput, StandaloneNotePositionInput, StandaloneNoteReference,
+    UpdatePaperProjectInput,
 };
 use crate::services::knowledge_service;
 use crate::state::{AppRuntime, AppState};
@@ -24,6 +25,18 @@ pub fn list_paper_projects(
     state
         .with_runtime(|runtime| {
             knowledge_service::list_paper_projects(&runtime.database.connection, paper_id)
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn list_project_paper_tags(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, String> {
+    state
+        .with_runtime(|runtime| {
+            knowledge_service::list_project_paper_tags(&runtime.database.connection, project_id)
         })
         .map_err(|error| error.to_string())
 }
@@ -176,6 +189,23 @@ pub fn list_standalone_notes(state: State<'_, AppState>) -> Result<Vec<Standalon
     state
         .with_runtime(|runtime| {
             knowledge_service::list_standalone_notes(&runtime.database.connection)
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn list_standalone_note_backlinks(
+    target_type: String,
+    target_ref_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<StandaloneNoteReference>, String> {
+    state
+        .with_runtime(|runtime| {
+            knowledge_service::list_standalone_note_backlinks(
+                &runtime.database.connection,
+                target_type,
+                target_ref_id,
+            )
         })
         .map_err(|error| error.to_string())
 }

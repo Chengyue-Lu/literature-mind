@@ -1,6 +1,6 @@
 use tauri::State;
 
-use crate::models::local_search::{RebuildIndexResult, SearchRequest, SearchResponse};
+use crate::models::local_search::{RebuildIndexResult, RecentPaper, SearchRequest, SearchResponse};
 use crate::services::search_service;
 use crate::state::AppState;
 
@@ -12,6 +12,18 @@ pub fn search_local_knowledge(
     state
         .with_runtime(|runtime| {
             search_service::search_local_knowledge(&runtime.database.connection, request)
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn list_recent_papers(
+    limit: i64,
+    state: State<'_, AppState>,
+) -> Result<Vec<RecentPaper>, String> {
+    state
+        .with_runtime(|runtime| {
+            search_service::list_recent_papers(&runtime.database.connection, limit)
         })
         .map_err(|error| error.to_string())
 }

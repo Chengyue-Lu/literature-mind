@@ -9,7 +9,7 @@ import type {
   StandaloneNote,
 } from "../../types/knowledge";
 import type { RebindCandidate } from "../../types/sync";
-import type { ResearchModule } from "../../types/workspace";
+import type { EvidenceLane, ResearchModule } from "../../types/workspace";
 import { libraryApi } from "../library/libraryApi";
 import { PaperFocusView } from "../graph/PaperFocusView";
 import { syncApi } from "../library/syncApi";
@@ -338,6 +338,9 @@ function ProjectsPanel({ paperId, currentProjectId, onGraphChanged, onError }: {
 }) {
   const [memberships, setMemberships] = useState<PaperProjectMembership[]>([]);
   const [modules, setModules] = useState<ResearchModule[]>([]);
+  const [lanesByModule, setLanesByModule] = useState<Record<string, EvidenceLane[]>>({});
+  const [commonTags, setCommonTags] = useState<string[]>([]);
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     const [loadedMemberships, loadedModules] = await Promise.all([
@@ -346,6 +349,14 @@ function ProjectsPanel({ paperId, currentProjectId, onGraphChanged, onError }: {
     ]);
     setMemberships(loadedMemberships);
     setModules(loadedModules);
+    if (currentProjectId) {
+      const [boards, tags] = await Promise.all([
+        Promise.all(loadedModules.map((module) => workspaceApi.getModuleEvidenceBoard(module.id))),
+        knowledgeApi.listProjectPaperTags(currentProjectId),
+      ]);
+      setLanesByModule(Object.fromEntries(boards.map((board) => [board.moduleId, board.lanes])));
+      setCommonTags(tags);
+    }
   }, [currentProjectId, paperId]);
   useEffect(() => { void load().catch((reason) => onError(toErrorMessage(reason))); }, [load, onError]);
 
@@ -360,9 +371,10 @@ function ProjectsPanel({ paperId, currentProjectId, onGraphChanged, onError }: {
         paperId,
         projectId: membership.projectId,
         importance: membership.importance,
-        projectRole: membership.projectRole,
-        moduleIds: membership.moduleIds,
+        tags: membership.tags,
+        modules: membership.modules.map((module) => ({ moduleId: module.moduleId, laneId: module.laneId })),
       }));
+      setEditingProjectId(null);
       await onGraphChanged();
     } catch (reason) {
       onError(toErrorMessage(reason));
@@ -370,41 +382,66 @@ function ProjectsPanel({ paperId, currentProjectId, onGraphChanged, onError }: {
       setBusy(false);
     }
   };
+  const toggleModule = (membership: PaperProjectMembership, module: ResearchModule, checked: boolean) => {
+    patchMembership(membership.projectId, {
+      modules: checked
+        ? [...membership.modules, { moduleId: module.id, moduleName: module.name, laneId: null, laneName: null }]
+        : membership.modules.filter((item) => item.moduleId !== module.id),
+      moduleIds: checked ? [...membership.moduleIds, module.id] : membership.moduleIds.filter((id) => id !== module.id),
+      moduleNames: checked ? [...membership.moduleNames, module.name] : membership.modules.filter((item) => item.moduleId !== module.id).map((item) => item.moduleName),
+    });
+  };
+  const setModuleLane = (membership: PaperProjectMembership, moduleId: string, laneId: string | null) => {
+    const lane = (lanesByModule[moduleId] ?? []).find((item) => item.id === laneId);
+    patchMembership(membership.projectId, {
+      modules: membership.modules.map((module) => module.moduleId === moduleId
+        ? { ...module, laneId, laneName: lane?.title ?? null }
+        : module),
+    });
+  };
+  const toggleTag = (membership: PaperProjectMembership, tag: string) => {
+    patchMembership(membership.projectId, {
+      tags: membership.tags.includes(tag)
+        ? membership.tags.filter((value) => value !== tag)
+        : [...membership.tags, tag],
+    });
+  };
 
   return (
     <div className="paper-projects-panel">
       {memberships.map((membership) => {
-        const editable = membership.projectId === currentProjectId && membership.projectStatus === "active";
+        const canEdit = membership.projectId === currentProjectId && membership.projectStatus === "active";
+        const editing = editingProjectId === membership.projectId;
+        const availableTags = [...new Set([...commonTags, ...membership.tags, "核心", "综述", "方法", "数据", "验证", "比较", "候选"])].slice(0, 20);
         return (
-          <article key={membership.projectId} className={editable ? "is-current" : ""}>
+          <article key={membership.projectId} className={canEdit ? "is-current" : ""}>
             <header>
-              <div><strong>{membership.projectName}</strong><small>{membership.projectStatus === "active" ? "进行中" : "已归档"}{editable ? " · 当前项目" : ""}</small></div>
+              <div><strong>{membership.projectName}</strong><small>{membership.projectStatus === "active" ? "进行中" : "已归档"}{canEdit ? " · 当前项目" : ""}</small></div>
+              {canEdit && !editing ? <button className="secondary" type="button" onClick={() => setEditingProjectId(membership.projectId)}>编辑归属</button> : null}
             </header>
-            <label>重要度
-              <select disabled={!editable || busy} value={membership.importance} onChange={(event) => patchMembership(membership.projectId, { importance: Number(event.target.value) })}>
-                {[1, 2, 3, 4, 5].map((value) => <option value={value} key={value}>{value}</option>)}
-              </select>
-            </label>
-            <label>项目角色
-              <select disabled={!editable || busy} value={membership.projectRole} onChange={(event) => patchMembership(membership.projectId, { projectRole: event.target.value })}>
-                {["core", "supporting", "review", "method", "data", "validation", "comparison", "candidate"].map((role) => <option value={role} key={role}>{role}</option>)}
-              </select>
-            </label>
-            <fieldset disabled={!editable || busy}>
-              <legend>所属模块</legend>
-              {(editable ? modules : membership.moduleIds.map((id, index) => ({ id, name: membership.moduleNames[index] ?? id }))).map((module) => (
-                <label key={module.id}>
-                  <input type="checkbox" checked={membership.moduleIds.includes(module.id)} onChange={(event) => patchMembership(membership.projectId, {
-                    moduleIds: event.target.checked
-                      ? [...membership.moduleIds, module.id]
-                      : membership.moduleIds.filter((id) => id !== module.id),
-                  })} />
-                  <span>{module.name}</span>
-                </label>
-              ))}
-              {!membership.moduleIds.length && !editable ? <span className="muted">项目根级</span> : null}
-            </fieldset>
-            {editable ? <button type="button" disabled={busy} onClick={() => void save(membership)}>保存当前项目属性</button> : null}
+            {editing ? <>
+              <label>项目重要度
+                <select disabled={busy} value={membership.importance} onChange={(event) => patchMembership(membership.projectId, { importance: Number(event.target.value) })}>
+                  {[1, 2, 3, 4, 5].map((value) => <option value={value} key={value}>{value}</option>)}
+                </select>
+              </label>
+              <fieldset className="paper-project-tags" disabled={busy}><legend>项目标签（可选）</legend><div>{availableTags.map((tag) => <button className={membership.tags.includes(tag) ? "is-selected" : ""} type="button" aria-pressed={membership.tags.includes(tag)} key={tag} onClick={() => toggleTag(membership, tag)}>{tag}</button>)}</div></fieldset>
+              <fieldset className="paper-project-module-editor" disabled={busy}>
+                <legend>所属模块与分栏</legend>
+                {modules.map((module) => {
+                  const assignment = membership.modules.find((item) => item.moduleId === module.id);
+                  return <div className="paper-project-module-row" key={module.id}>
+                    <label><input type="checkbox" checked={Boolean(assignment)} onChange={(event) => toggleModule(membership, module, event.target.checked)} /><span>{module.name}</span></label>
+                    {assignment ? <select aria-label={`${module.name}所属分栏`} value={assignment.laneId ?? ""} onChange={(event) => setModuleLane(membership, module.id, event.target.value || null)}><option value="">未分类</option>{(lanesByModule[module.id] ?? []).map((lane) => <option key={lane.id} value={lane.id}>{lane.title}</option>)}</select> : <span className="muted">未加入</span>}
+                  </div>;
+                })}
+                {!modules.length ? <span className="muted">当前项目没有模块，文献位于项目根。</span> : null}
+              </fieldset>
+              <div className="paper-project-edit-actions"><button type="button" disabled={busy} onClick={() => void save(membership)}>保存归属</button><button className="secondary" type="button" disabled={busy} onClick={() => { setEditingProjectId(null); void load(); }}>取消</button></div>
+            </> : <div className="paper-project-membership-summary">
+              <dl><div><dt>重要度</dt><dd>{membership.importance}</dd></div><div><dt>项目标签</dt><dd>{membership.tags.length ? membership.tags.join(" · ") : "未设置"}</dd></div></dl>
+              <section><h4>模块与分栏</h4>{membership.modules.length ? membership.modules.map((module) => <div className="paper-project-path" key={module.moduleId}><span>{module.moduleName}</span><b>›</b><strong>{module.laneName ?? "未分类"}</strong></div>) : <p className="muted">项目根级 · 尚未归入模块</p>}</section>
+            </div>}
           </article>
         );
       })}

@@ -30,6 +30,59 @@ pub struct Module {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct EvidenceLane {
+    pub id: String,
+    pub module_id: String,
+    pub title: String,
+    pub description: String,
+    pub sort_order: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvidenceAssignment {
+    pub paper_id: String,
+    pub lane_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteEvidenceAssignment {
+    pub note_id: String,
+    pub lane_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvidenceItemInput {
+    pub item_type: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModuleEvidenceBoard {
+    pub module_id: String,
+    pub lanes: Vec<EvidenceLane>,
+    pub assignments: Vec<EvidenceAssignment>,
+    pub note_assignments: Vec<NoteEvidenceAssignment>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperDeletionImpact {
+    pub project_count: i64,
+    pub module_count: i64,
+    pub note_count: i64,
+    pub knowledge_count: i64,
+    pub relation_count: i64,
+    pub board_item_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphNode {
     pub node_type: String,
     pub ref_id: String,

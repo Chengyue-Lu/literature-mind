@@ -396,6 +396,27 @@ pub fn replace_project_modules(
     Ok(())
 }
 
+pub fn replace_project_tags(
+    connection: &Connection,
+    project_id: &str,
+    paper_id: &str,
+    tags: &[String],
+    now: &str,
+) -> Result<(), AppError> {
+    connection.execute(
+        "DELETE FROM project_paper_tags WHERE project_id = ?1 AND paper_id = ?2",
+        params![project_id, paper_id],
+    )?;
+    let mut statement = connection.prepare_cached(
+        "INSERT INTO project_paper_tags(project_id, paper_id, tag, sort_order, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    for (index, tag) in tags.iter().enumerate() {
+        statement.execute(params![project_id, paper_id, tag.trim(), index as i64, now])?;
+    }
+    Ok(())
+}
+
 pub fn ensure_paper_graph_node(
     connection: &Connection,
     project_id: &str,

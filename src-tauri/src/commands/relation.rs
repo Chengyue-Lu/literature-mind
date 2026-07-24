@@ -84,6 +84,7 @@ pub fn get_expanded_project_graph(
 pub fn add_related_paper_to_project(
     project_id: String,
     paper_id: String,
+    tags: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<ProjectGraph, String> {
     write(&state, |runtime| {
@@ -93,6 +94,7 @@ pub fn add_related_paper_to_project(
             &paths,
             project_id,
             paper_id,
+            tags,
         )
     })
 }

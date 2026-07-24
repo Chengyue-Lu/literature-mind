@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use rusqlite::{Connection, TransactionBehavior};
 use uuid::Uuid;
 
@@ -115,14 +117,26 @@ pub fn add_related_paper_to_project(
     paths: &DataPaths,
     project_id: String,
     paper_id: String,
+    tags: Vec<String>,
 ) -> Result<ProjectGraph, AppError> {
     if !repository::project_exists(connection, &project_id)? {
         return Err(AppError::NotFound(format!("项目 {project_id}")));
     }
     require_paper(connection, &paper_id)?;
+    let mut unique_tags = HashSet::new();
+    if tags.len() > 20
+        || tags.iter().any(|tag| {
+            let value = tag.trim();
+            value.is_empty() || value.chars().count() > 24 || !unique_tags.insert(value)
+        })
+    {
+        return Err(AppError::Validation(
+            "项目标签为空、重复、过长或超过 20 个".to_string(),
+        ));
+    }
     prepare_write(connection, paths)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    repository::add_paper_to_project(&transaction, &project_id, &paper_id, &now_utc())?;
+    repository::add_paper_to_project(&transaction, &project_id, &paper_id, &tags, &now_utc())?;
     transaction.commit()?;
     workspace_repository::get_project_graph(connection, &project_id)
 }
