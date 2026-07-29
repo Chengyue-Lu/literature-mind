@@ -491,6 +491,11 @@ main.workspace-shell {
 .settings-toggle strong { font-size: calc(11px * var(--ui-font-scale, 1)); font-weight: 620; }
 .settings-toggle small { color: #829087; font-size: calc(9px * var(--ui-font-scale, 1)); line-height: 1.5; }
 .settings-toggle input { width: 16px; height: 16px; accent-color: #89bd98; cursor: pointer; }
+.plugin-bridge-card { display: grid; gap: 10px; padding: 12px; border: 1px solid #34423b; border-radius: 10px; background: linear-gradient(135deg, #19231e, #141917); }
+.plugin-bridge-card > div:not(.button-row) { display: grid; gap: 4px; }
+.plugin-bridge-card span { color: #829087; font-size: calc(9px * var(--ui-font-scale, 1)); }
+.plugin-bridge-card code { overflow: hidden; color: #cdd7d1; font-size: calc(9px * var(--ui-font-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.plugin-bridge-card button { min-width: 0; padding-inline: 8px; }
 .backup-list { display: grid; gap: 6px; max-height: 220px; overflow: auto; }
 .backup-list article { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border: 1px solid #30373a; background: #171b1d; }
 .backup-list article div { min-width: 0; display: grid; gap: 3px; }

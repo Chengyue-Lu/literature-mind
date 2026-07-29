@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet href="target-dialog.css" type="text/css"?>
+<window
+  id="literaturemind-target-window"
+  type="child"
+  title="发送到 LiteratureMind"
+  xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+  xmlns:html="http://www.w3.org/1999/xhtml"
+>
+  <script src="target-dialog.js" />
+  <html:main xmlns="http://www.w3.org/1999/xhtml" class="target-dialog">
+      <form id="target-form">
+        <div class="destination-bar">
+          <label for="selection-label">保存到</label>
+          <output id="selection-label">请选择项目或模块</output>
+          <button id="toggle-all" type="button" title="展开全部项目" aria-label="展开或折叠全部项目">⌄</button>
+        </div>
+
+        <input
+          id="target-filter"
+          type="search"
+          autocomplete="off"
+          placeholder="筛选项目或模块"
+          aria-label="筛选项目或模块"
+        />
+
+        <div id="target-tree" class="target-tree" role="tree" aria-label="LiteratureMind 项目与模块"></div>
+        <p id="empty-state" class="empty-state" hidden="hidden">没有匹配的项目或模块。</p>
+
+        <p class="target-hint">点击项目表示保存到项目根；展开项目后可选择其中的模块。</p>
+        <footer>
+          <button id="cancel-button" class="secondary" type="button">取消</button>
+          <button id="confirm-button" type="submit">发送</button>
+        </footer>
+      </form>
+  </html:main>
+</window>

@@ -33,3 +33,17 @@ export interface ExportInfo {
   sizeBytes: number;
   exportedAt: string;
 }
+
+export interface PluginBridgeInfo {
+  host: string;
+  port: number;
+  token: string;
+}
+
+export interface PluginCaptureEvent {
+  paperId: string;
+  paperTitle: string;
+  knowledgeEntryId: string | null;
+  projectId: string;
+  moduleIds: string[];
+}

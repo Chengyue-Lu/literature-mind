@@ -14,6 +14,8 @@ React 只负责显示、输入和临时交互状态。所有 Zotero HTTP、SQLit
 
 `ZoteroClient` 将 API 基址编译为常量 `http://127.0.0.1:23119/api`，显式绕过系统代理、禁用重定向，只暴露 GET 操作并设置短超时。用户不能注入主机或任意 URL。
 
+Zotero 插件桥接只绑定 `127.0.0.1:23120`，请求正文限制为 256 KiB，除健康检查外均要求数据目录配置中的 64 位随机 Bearer 令牌。插件只提交 Zotero Item Key、目标 ID 和划线内容；Rust 再通过 `ZoteroClient` 读取书目并调用既有事务服务，插件不接触 SQLite。事务提交后桥接通过 Tauri 事件通知主界面重读当前工作区；顶部手动刷新使用同一重读路径作为兜底。
+
 ## 运行时数据流
 
 ```text
@@ -21,7 +23,8 @@ React 页面与工作区
   -> Tauri command（输入校验和边界转换）
     -> Service（用例、权限和事务）
       -> Repository / ZoteroClient / Backup / Export
-        -> 用户指定目录中的 SQLite、资产文件或固定回环 Zotero GET
+        -> 用户指定目录中的 SQLite、资产文件、固定回环 Zotero GET
+Zotero 插件 -> 令牌鉴权的 127.0.0.1:23120 -> Rust 既有导入与知识条目服务
 ```
 
 搜索索引、引用回溯、研究板排布和所有科研内容均由 Rust 持久化。真实 Zotero 响应若保存为测试 fixture，必须先脱敏；原始标题、作者、DOI、URL、路径、笔记和 item key 不进入 Git。初始技术探针细节见 [Zotero API 报告](reference/ZOTERO_API.md)。

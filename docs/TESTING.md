@@ -4,11 +4,12 @@
 
 ## 当前自动化基线
 
-0.10.3 已验证：
+0.11.0 当前基线：
 
 - TypeScript 严格检查和 Vite 生产构建通过。
 - 13 个前端测试文件、32 项测试通过。
-- 61 项 Rust 测试通过。
+- 63 项 Rust 测试通过。
+- Zotero 插件 13 项逻辑、运行时接口与清单测试、脚本语法检查和 XPI 构建通过。
 - 当前 schema version 为 11。
 
 ## 日常验证
@@ -22,6 +23,11 @@ pnpm build
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
+node --test zotero-plugin/tests/core.test.cjs
+node --check zotero-plugin/bootstrap.js
+node --check zotero-plugin/core.js
+node --check zotero-plugin/literature-mind.js
+powershell -ExecutionPolicy Bypass -File zotero-plugin/build.ps1
 ```
 
 只改文档时至少执行 Markdown 本地链接检查和 `git diff --check`；不要求重建应用。
@@ -35,6 +41,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - 研究板模板、对象引用、板内连接、位置/尺寸/视口、图片导入去重和删除边界。
 - 工作区导航、图谱投影、证据拖动、论文工作台、最近编辑文献和大列表渐进渲染。
 - 1000 节点/2000 边图谱与 5000 文献/20000 知识文档搜索预算。
+- Zotero 插件桥接的回环绑定、令牌鉴权、目标读取、属性保留和载荷规范化。
 
 ## 原生窗口复核
 
@@ -51,7 +58,8 @@ cargo test --manifest-path src-tauri/Cargo.toml
 ```powershell
 pnpm tauri build
 Get-FileHash src-tauri/target/release/literature-mind.exe -Algorithm SHA256
-Get-FileHash src-tauri/target/release/bundle/nsis/LiteratureMind_0.10.3_x64-setup.exe -Algorithm SHA256
+Get-FileHash src-tauri/target/release/bundle/nsis/LiteratureMind_0.11.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash zotero-plugin/dist/LiteratureMind-Zotero-0.1.5.xpi -Algorithm SHA256
 ```
 
 发布前还需确认：

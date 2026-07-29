@@ -3,6 +3,7 @@ pub mod board;
 pub mod export;
 pub mod knowledge;
 pub mod library;
+pub mod plugin_bridge;
 pub mod relation;
 pub mod search;
 pub mod sync;

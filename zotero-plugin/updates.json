@@ -1,0 +1,18 @@
+{
+  "addons": {
+    "literaturemind-bridge@literaturemind.local": {
+      "updates": [
+        {
+          "version": "0.1.5",
+          "update_link": "https://github.com/Chengyue-Lu/literature-mind/releases/download/v0.11.0/LiteratureMind-Zotero-0.1.5.xpi",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "7.0",
+              "strict_max_version": "9.0.*"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

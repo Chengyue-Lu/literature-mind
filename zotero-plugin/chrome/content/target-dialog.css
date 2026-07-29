@@ -1,0 +1,205 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, "Segoe UI", sans-serif;
+  font-size: 14px;
+  background: Canvas;
+  color: CanvasText;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+window {
+  margin: 0;
+  min-width: 480px;
+  min-height: 520px;
+  background: Canvas;
+}
+
+button,
+input,
+output {
+  font: inherit;
+}
+
+.target-dialog {
+  display: block;
+  width: 100%;
+  min-width: 480px;
+  min-height: 520px;
+  padding: 18px;
+}
+
+#target-form {
+  display: grid;
+  gap: 12px;
+}
+
+.destination-bar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 10px;
+}
+
+.destination-bar label {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.destination-bar output,
+#target-filter {
+  min-height: 40px;
+  border: 1px solid color-mix(in srgb, CanvasText 35%, transparent);
+  border-radius: 6px;
+  background: Field;
+  color: FieldText;
+}
+
+.destination-bar output {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#target-filter {
+  width: 100%;
+  padding: 8px 12px;
+}
+
+button {
+  min-height: 36px;
+  border: 1px solid color-mix(in srgb, CanvasText 30%, transparent);
+  border-radius: 6px;
+  padding: 7px 14px;
+  background: ButtonFace;
+  color: ButtonText;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: AccentColor;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: 1px;
+}
+
+.target-tree {
+  height: 350px;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  border-radius: 6px;
+  padding: 5px;
+  background: color-mix(in srgb, Canvas 94%, CanvasText);
+}
+
+.target-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: stretch;
+  min-height: 38px;
+  padding-left: calc(var(--depth, 0) * 18px);
+  border-radius: 5px;
+}
+
+.target-row:hover {
+  background: color-mix(in srgb, AccentColor 12%, transparent);
+}
+
+.target-row.is-selected {
+  background: AccentColor;
+  color: AccentColorText;
+}
+
+.target-expander,
+.target-option {
+  min-height: 36px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+
+.target-expander {
+  padding: 0;
+  font-size: 16px;
+}
+
+.target-expander.is-empty {
+  visibility: hidden;
+}
+
+.target-option {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px 5px 2px;
+  text-align: left;
+}
+
+.target-option .folder {
+  font-size: 18px;
+  filter: saturate(.85);
+}
+
+.target-option .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.target-option small {
+  opacity: .62;
+  font-size: 11px;
+}
+
+.empty-state {
+  height: 350px;
+  margin: 0;
+  place-items: center;
+  border: 1px dashed color-mix(in srgb, CanvasText 25%, transparent);
+  border-radius: 6px;
+  color: GrayText;
+}
+
+.empty-state:not([hidden]) {
+  display: grid;
+}
+
+.target-hint {
+  margin: 0;
+  color: GrayText;
+  font-size: 12px;
+}
+
+footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+footer button {
+  min-width: 92px;
+}
+
+#confirm-button {
+  border-color: color-mix(in srgb, AccentColor 70%, CanvasText);
+  background: AccentColor;
+  color: AccentColorText;
+}
+
+@media (prefers-color-scheme: dark) {
+  .target-tree {
+    background: color-mix(in srgb, Canvas 92%, white);
+  }
+}

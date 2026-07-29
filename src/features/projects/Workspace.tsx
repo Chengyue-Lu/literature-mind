@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import type { AppPreferences, AppStatus, BackupInfo } from "../../types/app";
+import type { AppPreferences, AppStatus, BackupInfo, PluginBridgeInfo, PluginCaptureEvent } from "../../types/app";
 import type { ImportedPaper } from "../../types/library";
 import type {
   StandaloneNote,
@@ -37,7 +38,9 @@ import {
   exportProjectJson,
   exportProjectMarkdown,
   getAppPreferences,
+  getPluginBridgeInfo,
   listBackups,
+  regeneratePluginBridgeToken,
   updateAppPreferences,
 } from "../settings/appApi";
 import { workspaceApi } from "./workspaceApi";
@@ -139,6 +142,7 @@ export function Workspace({
   const [selectedCollection, setSelectedCollection] = useState<ZoteroCollectionItem | null>(null);
   const [collections, setCollections] = useState<ZoteroCollectionItem[]>([]);
   const [backups, setBackups] = useState<BackupInfo[]>([]);
+  const [pluginBridgeInfo, setPluginBridgeInfo] = useState<PluginBridgeInfo | null>(null);
   const [operationMessage, setOperationMessage] = useState("");
   const [localSearchOpen, setLocalSearchOpen] = useState(false);
   const [localSearchMode, setLocalSearchMode] = useState<"search" | "add">("search");
@@ -146,6 +150,8 @@ export function Workspace({
   const [pendingPaperTarget, setPendingPaperTarget] = useState<PaperDetailTarget | null>(null);
   const [focusedStandaloneNoteId, setFocusedStandaloneNoteId] = useState<string | undefined>();
   const [standaloneNotePreset, setStandaloneNotePreset] = useState<StandaloneNoteCreationPreset | undefined>();
+  const [externalDataRevision, setExternalDataRevision] = useState(0);
+  const [workspaceRefreshing, setWorkspaceRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const backgroundCheckedProjects = useRef(new Set<string>());
@@ -350,6 +356,39 @@ export function Workspace({
     setEvidenceBoard(await workspaceApi.getModuleEvidenceBoard(activeModuleId));
   }, [activeModuleId]);
 
+  const reloadWorkspaceData = useCallback(async () => {
+    const reloads: Promise<unknown>[] = [
+      refreshProjects(currentProjectId ?? undefined),
+      refreshCurrentWorkspace(),
+      refreshStandaloneNotes(),
+    ];
+    if (workspaceMode === "evidence") {
+      reloads.push(refreshEvidenceBoard());
+    }
+    await Promise.all(reloads);
+    setExternalDataRevision((revision) => revision + 1);
+  }, [
+    currentProjectId,
+    refreshCurrentWorkspace,
+    refreshEvidenceBoard,
+    refreshProjects,
+    refreshStandaloneNotes,
+    workspaceMode,
+  ]);
+
+  const manuallyReloadWorkspaceData = useCallback(async () => {
+    setWorkspaceRefreshing(true);
+    setError("");
+    try {
+      await reloadWorkspaceData();
+      setOperationMessage("已重新读取本地科研数据库。");
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setWorkspaceRefreshing(false);
+    }
+  }, [reloadWorkspaceData]);
+
   useEffect(() => {
     let cancelled = false;
     void Promise.all([
@@ -421,6 +460,26 @@ export function Workspace({
     if (!workspaceReady) return;
     void refreshCurrentWorkspace().catch((reason: unknown) => setError(String(reason)));
   }, [refreshCurrentWorkspace, workspaceReady]);
+
+  useEffect(() => {
+    if (!workspaceReady) return;
+    let disposed = false;
+    let unlisten: UnlistenFn | undefined;
+    void listen<PluginCaptureEvent>("plugin-capture-completed", (event) => {
+      void reloadWorkspaceData()
+        .then(() => setOperationMessage(`已接收“${event.payload.paperTitle}”，界面已更新。`))
+        .catch((reason: unknown) => setError(String(reason)));
+    })
+      .then((stopListening) => {
+        if (disposed) stopListening();
+        else unlisten = stopListening;
+      })
+      .catch((reason: unknown) => setError(String(reason)));
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [reloadWorkspaceData, workspaceReady]);
 
   useEffect(() => {
     if (!workspaceReady || workspaceMode !== "evidence") return;
@@ -525,6 +584,7 @@ export function Workspace({
   useEffect(() => {
     if (settingsOpen) {
       void listBackups().then(setBackups).catch((reason) => setError(String(reason)));
+      void getPluginBridgeInfo().then(setPluginBridgeInfo).catch((reason) => setError(String(reason)));
     }
   }, [settingsOpen, backupMessage]);
 
@@ -891,6 +951,27 @@ export function Workspace({
     }
   };
 
+  const copyPluginBridgeToken = async () => {
+    if (!pluginBridgeInfo) return;
+    await navigator.clipboard.writeText(pluginBridgeInfo.token);
+    setOperationMessage("Zotero 插件连接令牌已复制");
+  };
+
+  const regenerateBridgeToken = async () => {
+    if (!window.confirm("重新生成后，Zotero 中保存的旧令牌会立即失效。确定继续吗？")) return;
+    try {
+      setBusy(true);
+      setError("");
+      const info = await regeneratePluginBridgeToken();
+      setPluginBridgeInfo(info);
+      setOperationMessage("已生成新令牌，请重新配置 Zotero 插件");
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const applyNavigationLocation = (location: NavigationLocation) => {
     restoringNavigationRef.current = true;
     setCurrentProjectId(location.projectId);
@@ -999,6 +1080,16 @@ export function Workspace({
         </button>
         <button className="secondary topbar-notes" type="button" onClick={() => openStandaloneNotes()}>
           当前层笔记
+        </button>
+        <button
+          className="secondary topbar-refresh"
+          type="button"
+          title="重新读取本地科研数据库"
+          aria-label="刷新 LiteratureMind 界面数据"
+          disabled={!workspaceReady || workspaceRefreshing}
+          onClick={() => void manuallyReloadWorkspaceData()}
+        >
+          {workspaceRefreshing ? "刷新中…" : "↻ 刷新"}
         </button>
         <div className="topbar-spacer" />
         <span className="autosave-state">已自动保存</span>
@@ -1167,6 +1258,7 @@ export function Workspace({
             <WorkspaceHome
               projects={projects}
               standaloneNotes={standaloneNotes}
+              refreshRevision={externalDataRevision}
               onCreateProject={() => setEditor({ kind: "new-project" })}
               onOpenProject={(projectId) => {
                 setCurrentProjectId(projectId);
@@ -1284,8 +1376,9 @@ export function Workspace({
                 currentProjectId={currentProjectId}
                 initialTab={detailTarget.initialTab}
                 focusEntityId={detailTarget.focusEntityId}
-                initialRelationTargetId={detailTarget.initialRelationTargetId}
-                displayTitle={focusedPaperTitle}
+              initialRelationTargetId={detailTarget.initialRelationTargetId}
+              refreshRevision={externalDataRevision}
+              displayTitle={focusedPaperTitle}
                 onCreateLinkedNote={() => createStandaloneNoteForLayer(focusedPaperNode ?? undefined)}
                 onOpenStandaloneNote={(noteId) => openStandaloneNotes(noteId)}
                 onClose={() => openWorkspaceMode(currentProjectId ? (activeModuleId ? "evidence" : "structure") : "home")}
@@ -1479,6 +1572,21 @@ export function Workspace({
               <button className="secondary full-width" type="button" disabled={busy} onClick={() => void resetWorkspaceUiState()}>
                 重置层级与视野位置
               </button>
+              <h3>Zotero 插件</h3>
+              <div className="plugin-bridge-card">
+                <div>
+                  <span>本机接收地址</span>
+                  <code>{pluginBridgeInfo ? `${pluginBridgeInfo.host}:${pluginBridgeInfo.port}` : "读取中…"}</code>
+                </div>
+                <div>
+                  <span>连接令牌</span>
+                  <code>{pluginBridgeInfo ? `${pluginBridgeInfo.token.slice(0, 8)}••••••••${pluginBridgeInfo.token.slice(-6)}` : "读取中…"}</code>
+                </div>
+                <div className="button-row">
+                  <button type="button" disabled={!pluginBridgeInfo} onClick={() => void copyPluginBridgeToken()}>复制令牌</button>
+                  <button className="secondary" type="button" disabled={busy || !pluginBridgeInfo} onClick={() => void regenerateBridgeToken()}>重新生成</button>
+                </div>
+              </div>
               <button type="button" disabled={busy} onClick={() => void onManualBackup()}>
                 创建手动备份
               </button>

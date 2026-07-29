@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
-import type { AppPreferences, AppStatus, BackupInfo, ExportInfo } from "../../types/app";
+import type { AppPreferences, AppStatus, BackupInfo, ExportInfo, PluginBridgeInfo } from "../../types/app";
 
 export function getAppStatus(): Promise<AppStatus> {
   return invoke<AppStatus>("get_app_status");
@@ -37,6 +37,14 @@ export function listBackups(): Promise<BackupInfo[]> {
 
 export function restoreBackup(backupName: string): Promise<AppStatus> {
   return invoke<AppStatus>("restore_backup", { backupName });
+}
+
+export function getPluginBridgeInfo(): Promise<PluginBridgeInfo> {
+  return invoke<PluginBridgeInfo>("get_plugin_bridge_info");
+}
+
+export function regeneratePluginBridgeToken(): Promise<PluginBridgeInfo> {
+  return invoke<PluginBridgeInfo>("regenerate_plugin_bridge_token");
 }
 
 export function exportProjectJson(projectId: string): Promise<ExportInfo> {

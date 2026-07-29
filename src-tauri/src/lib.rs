@@ -5,6 +5,7 @@ mod db;
 pub mod error;
 mod logging;
 mod models;
+mod plugin_bridge;
 mod repositories;
 mod search;
 mod services;
@@ -34,6 +35,10 @@ pub fn run() {
             use tauri::Manager;
             let state = app.state::<state::AppState>();
             state::initialize_on_startup(&state);
+            let app_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                plugin_bridge::serve(app_handle).await;
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -87,6 +92,8 @@ pub fn run() {
             commands::library::remove_paper_from_project,
             commands::library::update_paper_visual_attributes,
             commands::library::move_paper_to_modules,
+            commands::plugin_bridge::get_plugin_bridge_info,
+            commands::plugin_bridge::regenerate_plugin_bridge_token,
             commands::relation::search_relation_papers,
             commands::relation::list_paper_relations,
             commands::relation::create_paper_relation,

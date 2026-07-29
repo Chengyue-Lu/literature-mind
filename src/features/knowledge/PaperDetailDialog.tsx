@@ -37,6 +37,7 @@ interface PaperDetailDialogProps {
   initialTab?: DetailTab;
   focusEntityId?: string;
   initialRelationTargetId?: string;
+  refreshRevision?: number;
   onClose: () => void;
   onGraphChanged: () => Promise<void>;
   onNavigateRelation: (paperId: string, external: boolean) => Promise<void>;
@@ -45,7 +46,7 @@ interface PaperDetailDialogProps {
   onOpenStandaloneNote: (noteId: string) => void;
 }
 
-export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "overview", focusEntityId, initialRelationTargetId, onClose, onGraphChanged, onNavigateRelation, displayTitle, onCreateLinkedNote, onOpenStandaloneNote }: PaperDetailDialogProps) {
+export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "overview", focusEntityId, initialRelationTargetId, refreshRevision = 0, onClose, onGraphChanged, onNavigateRelation, displayTitle, onCreateLinkedNote, onOpenStandaloneNote }: PaperDetailDialogProps) {
   const [info, setInfo] = useState<PaperInfo | null>(null);
   const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
@@ -76,7 +77,7 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "ove
     reloadAll()
       .catch((reason: unknown) => setError(toErrorMessage(reason)))
       .finally(() => setLoading(false));
-  }, [reloadAll]);
+  }, [refreshRevision, reloadAll]);
 
   useEffect(() => {
     if (backgroundCheckedPaper.current === paperId) return;

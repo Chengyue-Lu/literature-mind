@@ -12,6 +12,7 @@
 | [DATABASE.md](DATABASE.md) | 当前 schema、数据目录、备份与迁移规则 | 新增 migration 或改变数据安全规则时 |
 | [INSTALLATION.md](INSTALLATION.md) | 安装、升级、数据迁移和发布校验 | 发布新版本时 |
 | [TESTING.md](TESTING.md) | 当前验证命令、覆盖范围与发布检查 | 测试流程或当前基线变化时 |
+| [../zotero-plugin/README.md](../zotero-plugin/README.md) | Zotero 7–9 插件构建、安装和安全边界 | 插件接口或安装流程变化时 |
 
 ## 计划与历史
 

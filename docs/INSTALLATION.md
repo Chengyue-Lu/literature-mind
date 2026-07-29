@@ -1,4 +1,4 @@
-# LiteratureMind 0.10.3 安装与数据目录说明
+# LiteratureMind 0.11.0 安装与数据目录说明
 
 ## 系统要求
 
@@ -11,10 +11,10 @@
 推荐运行：
 
 ```text
-src-tauri\target\release\bundle\nsis\LiteratureMind_0.10.3_x64-setup.exe
+src-tauri\target\release\bundle\nsis\LiteratureMind_0.11.0_x64-setup.exe
 ```
 
-安装包使用当前用户模式，不要求把科研数据库放入安装目录。当前 0.10.3 未使用代码签名证书，Windows SmartScreen 可能显示“未知发布者”；请核对下方 SHA-256 后再运行。
+安装包使用当前用户模式，不要求把科研数据库放入安装目录。当前 0.11.0 未使用代码签名证书，Windows SmartScreen 可能显示“未知发布者”；请核对下方 SHA-256 后再运行。
 
 也可将 `src-tauri\target\release\literature-mind.exe` 复制到用户有写权限的固定目录，作为便携版本运行。便携版本旁会保存一个很小的 `literaturemind.root.json` 定位文件。
 
@@ -44,6 +44,18 @@ LiteratureMind\
 
 Zotero 关闭时，项目、图谱、关键条目、笔记、关系、搜索、备份和导出仍可使用。重新打开 Zotero 后可刷新单篇或整个项目。
 
+## Zotero 快速采集插件
+
+插件包位于：
+
+```text
+zotero-plugin\dist\LiteratureMind-Zotero-0.1.5.xpi
+```
+
+在 Zotero 7–9 的“工具 → 插件”中通过齿轮菜单选择“Install Plugin From File…”并选择该 XPI。安装后打开 LiteratureMind 设置页复制连接令牌，首次发送时粘贴。插件只向固定回环地址 `127.0.0.1:23120` 发送带令牌的请求，不修改 Zotero。PDF 划线默认通过工具菜单或 `Ctrl+Alt+M` 发送，不改写翻译插件使用的选区结果区域。
+
+禁用或卸载插件不会删除已导入 LiteratureMind 的内容。若令牌疑似泄露，可在 LiteratureMind 设置中重新生成；这会使 Zotero 中保存的旧令牌失效。
+
 ## 更新、移动与卸载
 
 - 更新前建议在设置页创建手动备份。
@@ -59,10 +71,13 @@ Zotero 关闭时，项目、图谱、关键条目、笔记、关系、搜索、�
 
 ```text
 literature-mind.exe
-SHA-256 7300C077726D1CB482291E57D9E117567635B7697B024E1F5C6758BE433E9E8D
+SHA-256 AE934BED51160C0CAC8EA3436E92A9246DDBC5362B9720C515A860438D5672AF
 
-LiteratureMind_0.10.3_x64-setup.exe
-SHA-256 27E52B879C106130857C4F400F708A99D3ABACA12925390997245B45B5657E1F
+LiteratureMind_0.11.0_x64-setup.exe
+SHA-256 6EC7287E82F7BC43234EEFC39BA9773386FB68207F33DAFCF8B9E07941CCC1E8
+
+LiteratureMind-Zotero-0.1.5.xpi
+SHA-256 1175A83634E3C94458979CE4BBB96B4335078A87715CA85D88722556A66C1B96
 ```
 
 若重新构建，哈希会变化，应以新构建后 `Get-FileHash` 的结果为准。

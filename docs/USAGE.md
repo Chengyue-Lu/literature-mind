@@ -1,6 +1,6 @@
 # LiteratureMind 使用指南
 
-- 适用版本：0.10.3 / schema v11
+- 适用版本：0.11.0 / schema v11
 - 适用系统：Windows 10/11 x64
 
 本指南按日常研究流程说明 LiteratureMind。安装、升级和发布文件校验见 [INSTALLATION.md](INSTALLATION.md)。
@@ -45,6 +45,28 @@ D:\Research\LiteratureMind\
 LiteratureMind 只连接 `http://127.0.0.1:23119/api`，只发送 GET 请求。它不会写入 Zotero，也不会直接读取 `zotero.sqlite`。
 
 Zotero 离线时，已导入内容仍可编辑；只有搜索、首次导入、元数据刷新和附件路径读取需要 Zotero。
+
+### 2.3 安装 Zotero 快速采集插件（可选）
+
+插件面向 Zotero 7–9。它不会修改 Zotero 条目，也不会直接访问 LiteratureMind SQLite。
+
+1. 保持 LiteratureMind 打开，在“设置 → Zotero 插件”复制连接令牌。
+2. 在 Zotero 打开“工具 → 插件”，点击齿轮菜单，选择“Install Plugin From File…”。
+3. 选择 `zotero-plugin\dist\LiteratureMind-Zotero-0.1.5.xpi`。
+4. 首次发送时粘贴连接令牌；此后 Zotero 会在当前配置中记住它。
+
+插件只连接 `http://127.0.0.1:23120`，所有写入仍由 LiteratureMind 后端校验并执行。若重新生成令牌，旧令牌立即失效，下一次发送时需要重新粘贴。
+
+使用方式：
+
+- 在一条文献或其附件上右键，选择“发送到 LiteratureMind…”，再选择项目根或模块。
+- 在 Zotero PDF 阅读器中选中文字，再使用“工具 → 发送当前 PDF 划线到 LiteratureMind…”或 `Ctrl+Alt+M`，选择目标和关键条目类型。
+- 文献已在目标项目中时，插件保留其重要度、项目标签和已有模块，只补充本次选择的模块。
+- 发送位置窗口默认只显示项目；点击项目表示项目根，展开后显示其模块，并可按名称筛选。
+- 令牌错误时插件会立即允许重新输入；也可通过“工具 → LiteratureMind 连接设置…”随时替换。
+- 发送成功后 LiteratureMind 会自动重读当前工作区；顶部“刷新”按钮可用于手动兜底刷新。
+
+PDF 划线入口默认采用兼容模式，不占用 Translate for Zotero 等翻译插件的结果区域。若不使用翻译插件并偏好直接按钮，可在“工具 → LiteratureMind PDF 划线入口设置…”中改为“选区弹窗按钮”。
 
 ## 3. 认识主界面
 

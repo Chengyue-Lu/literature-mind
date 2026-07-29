@@ -1,0 +1,16 @@
+{
+  "manifest_version": 2,
+  "name": "LiteratureMind Bridge",
+  "version": "0.1.5",
+  "description": "Send Zotero papers and PDF excerpts to LiteratureMind.",
+  "author": "LiteratureMind",
+  "homepage_url": "https://github.com/Chengyue-Lu/literature-mind",
+  "applications": {
+    "zotero": {
+      "id": "literaturemind-bridge@literaturemind.local",
+      "update_url": "https://raw.githubusercontent.com/Chengyue-Lu/literature-mind/main/zotero-plugin/updates.json",
+      "strict_min_version": "7.0",
+      "strict_max_version": "9.0.*"
+    }
+  }
+}

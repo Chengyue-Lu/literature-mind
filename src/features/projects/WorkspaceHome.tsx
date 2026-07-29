@@ -8,6 +8,7 @@ import { searchApi } from "../search/searchApi";
 interface WorkspaceHomeProps {
   projects: Project[];
   standaloneNotes: StandaloneNote[];
+  refreshRevision?: number;
   onCreateProject: () => void;
   onOpenProject: (projectId: string) => void;
   onOpenNote: (noteId: string) => void;
@@ -22,6 +23,7 @@ function compact(value: string, limit = 88) {
 export function WorkspaceHome({
   projects,
   standaloneNotes,
+  refreshRevision = 0,
   onCreateProject,
   onOpenProject,
   onOpenNote,
@@ -35,7 +37,7 @@ export function WorkspaceHome({
       .then((response) => { if (!cancelled) setRecentPapers(response); })
       .catch(() => { if (!cancelled) setRecentPapers([]); });
     return () => { cancelled = true; };
-  }, []);
+  }, [refreshRevision]);
 
   const recentProjects = useMemo(
     () => [...projects].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4),
