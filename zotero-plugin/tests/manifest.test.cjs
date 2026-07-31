@@ -54,4 +54,23 @@ test("ships the custom target picker resources", () => {
     /xmlns="http:\/\/www\.mozilla\.org\/keymaster\/gatekeeper\/there\.is\.only\.xul"/,
   );
   assert.match(markup, /<html:main\b/);
+  assert.match(markup, /name="content-mode" value="original"/);
+  assert.match(markup, /name="content-mode" value="translation"/);
+  assert.match(markup, /name="content-mode" value="bilingual"/);
+  assert.match(markup, /id="original-preview"/);
+  assert.match(markup, /id="translation-preview"/);
+  assert.match(markup, /id="direct-paper"/);
+  assert.match(markup, /写入现有文献/);
+  assert.doesNotMatch(markup, /不会修改其项目或模块归属/);
+  assert.match(markup, /id="entry-type-menu"/);
+  assert.match(markup, /role="option" data-value="conclusion"/);
+  assert.doesNotMatch(markup, /<select id="entry-type">/);
+
+  const styles = fs.readFileSync(
+    path.join(pluginRoot, "chrome", "content", "target-dialog.css"),
+    "utf8",
+  );
+  assert.match(styles, /\.destination-bar\[hidden\]\s*\{[^}]*display:\s*none/s);
+  assert.match(styles, /\.entry-type-menu\s*\{[^}]*background-color:\s*#fff/s);
+  assert.match(styles, /\.entry-type-menu\[hidden\]\s*\{[^}]*display:\s*none/s);
 });

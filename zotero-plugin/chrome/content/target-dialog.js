@@ -3,12 +3,20 @@
 const rawArguments = window.arguments?.[0];
 const dialogArguments = rawArguments?.wrappedJSObject ?? rawArguments ?? {};
 const projects = Array.isArray(dialogArguments.projects) ? dialogArguments.projects : [];
+const content = dialogArguments.content && typeof dialogArguments.content === "object"
+  ? dialogArguments.content
+  : null;
+const directPaper = dialogArguments.directPaper && typeof dialogArguments.directPaper === "object"
+  ? dialogArguments.directPaper
+  : null;
 const nodesByKey = new Map();
 const parentByKey = new Map();
 const pathByKey = new Map();
 const expanded = new Set();
 let selectedKey = "";
 let filterText = "";
+let selectedContentMode = "original";
+let selectedEntryType = "reference_idea";
 
 function targetKey(node) {
   return `${node.projectId}:${node.moduleId || ""}`;
@@ -116,6 +124,11 @@ function renderNode(node, depth, container) {
 
 function renderTree() {
   const tree = document.getElementById("target-tree");
+  if (directPaper) {
+    tree.hidden = true;
+    document.getElementById("empty-state").hidden = true;
+    return;
+  }
   tree.replaceChildren();
   for (const project of projects) renderNode(project, 0, tree);
   const empty = !tree.childElementCount;
@@ -128,13 +141,140 @@ function renderTree() {
 }
 
 function confirmSelection() {
+  if (directPaper) {
+    dialogArguments.confirmed = true;
+    if (content) {
+      dialogArguments.contentMode = selectedContentMode;
+      dialogArguments.entryType = selectedEntryType;
+    }
+    window.close();
+    return;
+  }
   const selected = nodesByKey.get(selectedKey);
   if (!selected) return;
   dialogArguments.result = {
     projectId: selected.projectId,
     moduleId: selected.moduleId || null,
   };
+  if (content) {
+    dialogArguments.contentMode = selectedContentMode;
+    dialogArguments.entryType = selectedEntryType;
+  }
   window.close();
+}
+
+function initializeDirectPaper() {
+  if (!directPaper) return;
+  document.querySelector(".target-dialog").classList.add("is-direct");
+  document.getElementById("direct-paper").hidden = false;
+  document.getElementById("direct-paper-title").textContent =
+    String(directPaper.paperTitle || "当前文献");
+  document.querySelector(".destination-bar").hidden = true;
+  document.getElementById("target-filter").hidden = true;
+  document.querySelector(".target-hint").hidden = true;
+}
+
+function initializeContentPicker() {
+  if (!content) return;
+  document.querySelector(".target-dialog").classList.add("has-excerpt");
+  document.getElementById("excerpt-section").hidden = false;
+
+  const originalText = String(content.originalText || "").trim();
+  const translationText = String(content.translationText || "").trim();
+  document.getElementById("original-preview").textContent = originalText;
+  document.getElementById("translation-preview").textContent =
+    translationText || "暂无译文";
+  document.getElementById("translation-preview-card").classList.toggle(
+    "is-unavailable",
+    !translationText,
+  );
+  document.getElementById("translation-status").hidden = Boolean(translationText);
+
+  const requestedMode = ["original", "translation", "bilingual"].includes(content.contentMode)
+    ? content.contentMode
+    : "original";
+  selectedContentMode = translationText ? requestedMode : "original";
+  for (const input of document.querySelectorAll('input[name="content-mode"]')) {
+    const needsTranslation = input.value !== "original";
+    input.disabled = needsTranslation && !translationText;
+    input.checked = input.value === selectedContentMode;
+    input.addEventListener("change", () => {
+      if (input.checked) selectedContentMode = input.value;
+    });
+  }
+  const allowedEntryTypes = [
+    "reference_idea",
+    "conclusion",
+    "method",
+    "data",
+    "limitation",
+    "question",
+  ];
+  selectedEntryType = allowedEntryTypes.includes(dialogArguments.entryType)
+    ? dialogArguments.entryType
+    : "reference_idea";
+  const entryTypeLabels = {
+    reference_idea: "参考思想",
+    conclusion: "核心结论",
+    method: "方法",
+    data: "数据与证据",
+    limitation: "局限与待解决问题",
+    question: "研究问题",
+  };
+  const entryType = document.getElementById("entry-type");
+  const entryTypeLabel = document.getElementById("entry-type-label");
+  const entryTypeMenu = document.getElementById("entry-type-menu");
+  const entryTypeOptions = [...entryTypeMenu.querySelectorAll("[data-value]")];
+
+  const closeEntryTypeMenu = (focusTrigger = false) => {
+    entryTypeMenu.hidden = true;
+    entryType.setAttribute("aria-expanded", "false");
+    if (focusTrigger) entryType.focus();
+  };
+  const setEntryType = (value) => {
+    if (!allowedEntryTypes.includes(value)) return;
+    selectedEntryType = value;
+    entryTypeLabel.textContent = entryTypeLabels[value];
+    for (const option of entryTypeOptions) {
+      option.setAttribute("aria-selected", option.dataset.value === value ? "true" : "false");
+    }
+  };
+
+  setEntryType(selectedEntryType);
+  entryType.addEventListener("click", () => {
+    const opening = entryTypeMenu.hidden;
+    entryTypeMenu.hidden = !opening;
+    entryType.setAttribute("aria-expanded", opening ? "true" : "false");
+    if (opening) {
+      entryTypeOptions.find((option) => option.dataset.value === selectedEntryType)?.focus();
+    }
+  });
+  for (const option of entryTypeOptions) {
+    option.addEventListener("click", () => {
+      setEntryType(option.dataset.value);
+      closeEntryTypeMenu(true);
+    });
+  }
+  document.addEventListener("click", (event) => {
+    if (!entryTypeMenu.hidden && !document.getElementById("entry-type-picker").contains(event.target)) {
+      closeEntryTypeMenu();
+    }
+  });
+  entryTypeMenu.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const activeIndex = entryTypeOptions.indexOf(document.activeElement);
+    const offset = event.key === "ArrowDown" ? 1 : -1;
+    const nextIndex = (activeIndex + offset + entryTypeOptions.length) % entryTypeOptions.length;
+    entryTypeOptions[nextIndex].focus();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !entryTypeMenu.hidden) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeEntryTypeMenu(true);
+    }
+  }, true);
 }
 
 function initialize() {
@@ -169,9 +309,15 @@ function initialize() {
     if (event.key === "Escape") window.close();
   });
 
+  initializeDirectPaper();
+  initializeContentPicker();
   renderTree();
   if (selectedKey) setSelected(selectedKey);
-  document.getElementById("target-filter").focus();
+  if (directPaper) {
+    document.querySelector('input[name="content-mode"]:checked')?.focus();
+  } else {
+    document.getElementById("target-filter").focus();
+  }
 }
 
 document.addEventListener("DOMContentLoaded", initialize, { once: true });

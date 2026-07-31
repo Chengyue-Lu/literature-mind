@@ -205,6 +205,35 @@ pub(crate) fn build_project_document(
     )?
     .into_iter()
     .next();
+    let board_ids = query_scalar_strings(
+        connection,
+        "SELECT id FROM research_boards
+         WHERE project_id = ?1 ORDER BY sort_order, updated_at",
+        &values,
+    )?;
+    let research_boards = board_ids
+        .iter()
+        .map(|board_id| {
+            crate::repositories::board_repository::get_board(connection, board_id).and_then(
+                |board| {
+                    serde_json::to_value(board).map_err(|error| AppError::Export(error.to_string()))
+                },
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let research_assets = query_json_rows(
+        connection,
+        "SELECT DISTINCT asset.id, asset.content_hash AS contentHash,
+                asset.relative_path AS relativePath, asset.mime_type AS mimeType,
+                asset.size_bytes AS sizeBytes, asset.width, asset.height,
+                asset.original_name AS originalName, asset.created_at AS createdAt
+         FROM research_assets asset
+         JOIN research_board_items item ON item.asset_id = asset.id
+         JOIN research_boards board ON board.id = item.board_id
+         WHERE board.project_id = ?1
+         ORDER BY asset.created_at, asset.id",
+        &values,
+    )?;
 
     Ok(json!({
         "format": "LiteratureMind project export",
@@ -218,6 +247,8 @@ pub(crate) fn build_project_document(
         "notes": notes,
         "zoteroNotes": zotero_notes,
         "standaloneNotes": standalone_notes,
+        "researchBoards": research_boards,
+        "researchAssets": research_assets,
         "relations": relations,
         "graph": { "nodes": graph_nodes, "view": graph_view }
     }))
@@ -342,6 +373,57 @@ fn render_markdown(document: &Value) -> String {
                     ));
                 }
                 output.push('\n');
+            }
+        }
+    }
+
+    output.push_str("## 空间研究板\n\n");
+    let research_boards = document["researchBoards"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if research_boards.is_empty() {
+        output.push_str("_暂无空间研究板_\n\n");
+    } else {
+        for board in research_boards {
+            output.push_str(&format!("### {}\n\n", text(&board, "name")));
+            if !text(&board, "description").is_empty() {
+                output.push_str(&format!("{}\n\n", text(&board, "description")));
+            }
+            let items = board["items"].as_array().cloned().unwrap_or_default();
+            if items.is_empty() {
+                output.push_str("_研究板为空_\n\n");
+                continue;
+            }
+            for item in items {
+                output.push_str(&format!(
+                    "#### {} · {}\n\n",
+                    text(&item, "itemType"),
+                    text(&item, "title")
+                ));
+                if !text(&item, "bodyMd").is_empty() {
+                    output.push_str(&format!("{}\n\n", text(&item, "bodyMd")));
+                }
+                let sources = item["sources"].as_array().cloned().unwrap_or_default();
+                for source in sources {
+                    let state = if source["isMissing"].as_bool().unwrap_or(false) {
+                        "来源失效"
+                    } else if source["isFrozen"].as_bool().unwrap_or(false) {
+                        "冻结快照"
+                    } else {
+                        "跟随来源"
+                    };
+                    output.push_str(&format!(
+                        "- **{}**（{} · {}）\n\n{}\n\n",
+                        text(&source, "title"),
+                        text(&source, "sourceType"),
+                        state,
+                        text(&source, "bodyMd")
+                    ));
+                }
+                if !text(&item, "assetId").is_empty() {
+                    output.push_str(&format!("_本地图片资产：`{}`_\n\n", text(&item, "assetId")));
+                }
             }
         }
     }
@@ -602,7 +684,26 @@ mod tests {
              INSERT INTO graph_nodes(project_id, node_type, node_ref_id, x, y, updated_at)
              VALUES ('project-export', 'paper', 'paper-a', 12, 34, 'now');
              INSERT INTO graph_views(project_id, viewport_x, viewport_y, zoom, updated_at)
-             VALUES ('project-export', 1, 2, 1.5, 'now');"
+             VALUES ('project-export', 1, 2, 1.5, 'now');
+             INSERT INTO research_boards(
+               id, project_id, name, description, template_type, created_at, updated_at
+             ) VALUES (
+               'board-export', 'project-export', 'Argument board', 'Board description',
+               'blank', 'now', 'now'
+             );
+             INSERT INTO research_board_items(
+               id, board_id, item_type, ref_id, title, x, y, width, height, created_at, updated_at
+             ) VALUES (
+               'board-paper-export', 'board-export', 'paper', 'paper-a', 'Paper A card',
+               80, 80, 300, 180, 'now', 'now'
+             );
+             INSERT INTO research_board_item_sources(
+               id, board_id, board_item_id, source_type, source_id,
+               snapshot_title, snapshot_body_md, created_at, updated_at
+             ) VALUES (
+               'board-source-export', 'board-export', 'board-paper-export',
+               'knowledge', 'entry-export', 'Conclusion', 'Knowledge body', 'now', 'now'
+             );"
         ).expect("export fixture should insert");
         runtime
             .connection
@@ -629,6 +730,11 @@ mod tests {
         );
         assert_eq!(document["notes"].as_array().map(Vec::len), Some(1));
         assert_eq!(document["relations"].as_array().map(Vec::len), Some(1));
+        assert_eq!(document["researchBoards"].as_array().map(Vec::len), Some(1));
+        assert_eq!(
+            document["researchBoards"][0]["items"][0]["sources"][0]["title"],
+            "Conclusion"
+        );
         assert_eq!(document["graph"]["nodes"][0]["x"], 12.0);
         assert!(!raw.contains("secret.pdf"));
         assert!(!raw.contains("attachment-export"));
@@ -640,6 +746,8 @@ mod tests {
             "### Paper A",
             "Knowledge body",
             "Note body",
+            "## 空间研究板",
+            "Argument board",
             "Paper B",
         ] {
             assert!(markdown.contains(expected), "missing {expected}");

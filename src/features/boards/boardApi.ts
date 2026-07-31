@@ -3,12 +3,15 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   CreateResearchBoardInput,
   CreateResearchBoardItemInput,
+  DeliverResearchBoardSourceInput,
   ResearchAsset,
   ResearchBoard,
   ResearchBoardEdge,
   ResearchBoardItem,
   ResearchBoardRelationType,
   ResearchBoardSummary,
+  ResearchBoardItemSource,
+  ResearchBoardSourceOption,
   UpdateResearchBoardInput,
 } from "../../types/board";
 
@@ -19,6 +22,14 @@ export const boardApi = {
   updateBoard: (input: UpdateResearchBoardInput) => invoke<ResearchBoard>("update_research_board", { input }),
   deleteBoard: (boardId: string) => invoke<void>("delete_research_board", { boardId }),
   createItem: (input: CreateResearchBoardItemInput) => invoke<ResearchBoardItem>("create_research_board_item", { input }),
+  listSourceOptions: (paperId: string) =>
+    invoke<ResearchBoardSourceOption[]>("list_research_board_source_options", { paperId }),
+  deliverSource: (input: DeliverResearchBoardSourceInput) =>
+    invoke<ResearchBoard>("deliver_research_board_source", { input }),
+  freezeSource: (id: string, isFrozen: boolean) =>
+    invoke<ResearchBoardItemSource>("freeze_research_board_source", { input: { id, isFrozen } }),
+  deleteSource: (sourceId: string) =>
+    invoke<void>("delete_research_board_source", { sourceId }),
   updateItem: (input: ResearchBoardItem) => invoke<ResearchBoardItem>("update_research_board_item", { input: {
     id: input.id, title: input.title, bodyMd: input.bodyMd, x: input.x, y: input.y,
     width: input.width, height: input.height, zIndex: input.zIndex,

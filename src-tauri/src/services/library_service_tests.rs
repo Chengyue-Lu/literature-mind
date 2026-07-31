@@ -1,6 +1,5 @@
 use std::fs;
 
-use rusqlite::params;
 use uuid::Uuid;
 
 use crate::data_root::DataPaths;
@@ -12,7 +11,7 @@ use crate::zotero::parser::{
 
 use super::library_service::{
     enrich_search_results, import_paper, move_paper_to_modules, remove_from_project,
-    resolve_attachment_path, update_visual_attributes,
+    update_visual_attributes, zotero_open_pdf_url,
 };
 use super::workspace_service::{
     auto_arrange_graph, create_module, create_project, get_project_graph, set_node_hidden,
@@ -389,41 +388,11 @@ fn invalid_cross_project_module_rolls_back_entire_import() {
 }
 
 #[test]
-fn attachment_path_is_rechecked_before_opening() {
-    let (selected, paths, mut database) = test_runtime("attachment");
-    let project = create_project(
-        &mut database.connection,
-        &paths,
-        "附件项目".to_string(),
-        String::new(),
-    )
-    .expect("project should create");
-    let file_path = selected.join("paper.pdf");
-    fs::write(&file_path, b"%PDF-1.4 test").expect("test attachment should create");
-    let imported = import_paper(
-        &mut database.connection,
-        &paths,
-        import_input(&project.id, Vec::new(), 3),
-        &sample_paper(file_path.to_string_lossy().into_owned()),
-    )
-    .expect("paper should import");
-    let attachment_id: String = database
-        .connection
-        .query_row(
-            "SELECT id FROM attachments WHERE paper_id = ?1",
-            params![imported.paper_id],
-            |row| row.get(0),
-        )
-        .expect("attachment should query");
+fn attachment_key_builds_a_zotero_reader_url() {
     assert_eq!(
-        resolve_attachment_path(&database.connection, &attachment_id)
-            .expect("existing path should resolve"),
-        file_path
-            .canonicalize()
-            .expect("test path should canonicalize")
+        zotero_open_pdf_url("PDF00001").expect("valid attachment key should build"),
+        "zotero://open-pdf/library/items/PDF00001"
     );
-    fs::remove_file(&file_path).expect("test attachment should remove");
-    assert!(resolve_attachment_path(&database.connection, &attachment_id).is_err());
-    drop(database);
-    fs::remove_dir_all(selected).expect("test attachment root should clean");
+    assert!(zotero_open_pdf_url("../paper.pdf").is_err());
+    assert!(zotero_open_pdf_url("lower001").is_err());
 }

@@ -12,8 +12,8 @@ use crate::error::AppError;
 use crate::models::knowledge::{KnowledgeEntryInput, PaperProjectMembership};
 use crate::models::library::{ImportPaperInput, ImportedPaper};
 use crate::models::plugin_bridge::{
-    PluginCaptureResult, PluginExcerptInput, PluginPaperInput, PluginTargetModule,
-    PluginTargetProject,
+    PluginCaptureResult, PluginExcerptInput, PluginPaperInput, PluginPaperStatus,
+    PluginTargetModule, PluginTargetProject,
 };
 use crate::services::{knowledge_service, library_service, workspace_service};
 use crate::state::AppState;
@@ -36,6 +36,13 @@ struct HttpRequest {
 struct HttpError {
     status: u16,
     message: String,
+}
+
+struct ExistingPluginPaper {
+    paper_id: String,
+    paper_title: String,
+    project_id: String,
+    module_ids: Vec<String>,
 }
 
 impl HttpError {
@@ -119,6 +126,11 @@ async fn route_request(app: &AppHandle, request: HttpRequest) -> Result<(u16, Va
     }
 
     authorize(app, request.headers.get("authorization"))?;
+    if request.method == "GET" {
+        if let Some(item_key) = paper_status_item_key(&request.path) {
+            return json_response(200, &paper_status(app, item_key)?);
+        }
+    }
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/v1/targets") => json_response(200, &list_targets(app)?),
         ("POST", "/v1/papers") => {
@@ -204,17 +216,29 @@ async fn capture_excerpt(
     if text.is_empty() || text.chars().count() > 100_000 {
         return Err(HttpError::new(400, "划线内容必须为 1–100000 个字符"));
     }
-    let project_id = input.project_id.clone();
-    let module_ids = input.module_id.clone().into_iter().collect::<Vec<_>>();
-    let imported = import_paper(
-        app,
-        PluginPaperInput {
-            item_key: input.item_key,
-            project_id: input.project_id,
-            module_ids: module_ids.clone(),
-        },
-    )
-    .await?;
+    let resolved = if let Some(existing) = find_existing_plugin_paper(app, &input.item_key)? {
+        existing
+    } else {
+        let project_id = input.project_id.clone().ok_or_else(|| {
+            HttpError::new(409, "该文献尚未加入 LiteratureMind，请先选择项目或模块")
+        })?;
+        let module_ids = input.module_id.clone().into_iter().collect::<Vec<_>>();
+        let imported = import_paper(
+            app,
+            PluginPaperInput {
+                item_key: input.item_key.clone(),
+                project_id: project_id.clone(),
+                module_ids: module_ids.clone(),
+            },
+        )
+        .await?;
+        ExistingPluginPaper {
+            paper_id: imported.paper_id,
+            paper_title: imported.title,
+            project_id,
+            module_ids,
+        }
+    };
 
     let title = input
         .page_label
@@ -265,7 +289,7 @@ async fn capture_excerpt(
                 &mut runtime.database.connection,
                 &paths,
                 KnowledgeEntryInput {
-                    paper_id: imported.paper_id.clone(),
+                    paper_id: resolved.paper_id.clone(),
                     entry_type: input.entry_type,
                     title,
                     content_md: content,
@@ -274,12 +298,66 @@ async fn capture_excerpt(
         })
         .map_err(HttpError::from)?;
     Ok(PluginCaptureResult {
-        paper_id: imported.paper_id,
-        paper_title: imported.title,
+        paper_id: resolved.paper_id,
+        paper_title: resolved.paper_title,
         knowledge_entry_id: Some(entry.id),
-        project_id,
-        module_ids,
+        project_id: resolved.project_id,
+        module_ids: resolved.module_ids,
     })
+}
+
+fn paper_status_item_key(path: &str) -> Option<&str> {
+    let item_key = path.strip_prefix("/v1/papers/")?.strip_suffix("/status")?;
+    let valid = item_key.len() == 8
+        && item_key
+            .bytes()
+            .all(|character| character.is_ascii_uppercase() || character.is_ascii_digit());
+    valid.then_some(item_key)
+}
+
+fn paper_status(app: &AppHandle, item_key: &str) -> Result<PluginPaperStatus, HttpError> {
+    let existing = find_existing_plugin_paper(app, item_key)?;
+    Ok(PluginPaperStatus {
+        imported: existing.is_some(),
+        paper_id: existing.as_ref().map(|paper| paper.paper_id.clone()),
+        paper_title: existing.map(|paper| paper.paper_title),
+    })
+}
+
+fn find_existing_plugin_paper(
+    app: &AppHandle,
+    item_key: &str,
+) -> Result<Option<ExistingPluginPaper>, HttpError> {
+    app.state::<AppState>()
+        .with_runtime(|runtime| {
+            let paper = runtime
+                .database
+                .connection
+                .query_row(
+                    "SELECT id, title FROM papers WHERE zotero_item_key = ?1",
+                    rusqlite::params![item_key],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()?;
+            let Some((paper_id, paper_title)) = paper else {
+                return Ok(None);
+            };
+            let Some(membership) = knowledge_service::list_paper_projects(
+                &runtime.database.connection,
+                paper_id.clone(),
+            )?
+            .into_iter()
+            .find(|membership| membership.project_status == "active") else {
+                return Ok(None);
+            };
+            Ok(Some(ExistingPluginPaper {
+                paper_id,
+                paper_title,
+                project_id: membership.project_id,
+                module_ids: membership.module_ids,
+            }))
+        })
+        .map_err(HttpError::from)
 }
 
 fn emit_capture_completed(app: &AppHandle, result: &PluginCaptureResult) {
@@ -471,6 +549,7 @@ async fn write_response(
         400 => "Bad Request",
         401 => "Unauthorized",
         404 => "Not Found",
+        409 => "Conflict",
         413 => "Payload Too Large",
         431 => "Request Header Fields Too Large",
         503 => "Service Unavailable",
@@ -494,7 +573,10 @@ async fn write_response(
 mod tests {
     use crate::models::knowledge::PaperProjectMembership;
 
-    use super::{merge_import_attributes, parse_json, PluginPaperInput};
+    use super::{
+        merge_import_attributes, paper_status_item_key, parse_json, PluginExcerptInput,
+        PluginPaperInput,
+    };
 
     #[test]
     fn parses_camel_case_plugin_payload() {
@@ -504,6 +586,26 @@ mod tests {
         .expect("payload should parse");
         assert_eq!(input.item_key, "ABCD1234");
         assert_eq!(input.module_ids, vec!["module-1"]);
+    }
+
+    #[test]
+    fn parses_excerpt_without_a_target_for_an_existing_paper() {
+        let input = parse_json::<PluginExcerptInput>(
+            br#"{"itemKey":"ABCD1234","text":"excerpt","entryType":"conclusion"}"#,
+        )
+        .expect("targetless excerpt should parse");
+        assert_eq!(input.project_id, None);
+        assert_eq!(input.module_id, None);
+    }
+
+    #[test]
+    fn recognizes_only_a_valid_paper_status_path() {
+        assert_eq!(
+            paper_status_item_key("/v1/papers/ABCD1234/status"),
+            Some("ABCD1234")
+        );
+        assert_eq!(paper_status_item_key("/v1/papers/../../status"), None);
+        assert_eq!(paper_status_item_key("/v1/papers/lower001/status"), None);
     }
 
     #[test]

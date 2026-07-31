@@ -2,8 +2,8 @@
 
 LiteratureMind 是面向 Windows 的本地优先科研文献知识工作区。它把 Zotero 中的书目信息与本地项目、模块、证据分栏、研究条目、独立笔记、关系图谱和空间研究板连接起来，让“收集文献”继续向“整理证据和形成研究判断”推进。
 
-> 当前版本：0.11.0 · schema v11 · Windows 10/11 x64
-> 当前状态：核心工作流可用；空间研究板和 Zotero 快速采集插件仍处于 beta 阶段。
+> 当前版本：0.12.0 · schema v12 · Windows 10/11 x64
+> 当前状态：1.0 稳定化阶段；核心工作流与研究板内容投递闭环可用，Zotero 快速采集插件仍处于 beta 阶段。
 
 ## 设计原则
 
@@ -23,7 +23,7 @@ LiteratureMind 是面向 Windows 的本地优先科研文献知识工作区。�
 | 融合图谱 | 在当前项目中观察模块、文献、关键条目和独立笔记的联系 |
 | 论文工作台 | 阅读元数据和摘要，维护关键条目、论文笔记、关系及项目归属 |
 | 独立笔记 | 使用 Markdown 记录跨文献思考，并通过稳定 ID 引用和回溯连接本地内容 |
-| 空间研究板 | 自由排布文献、笔记、关键条目、文字和图片，构建研究方向或论证草图 |
+| 空间研究板 | 自由排布文献、笔记、关键条目、论文笔记、文字和图片，构建研究方向或论证草图 |
 
 ## 五分钟开始使用
 
@@ -57,11 +57,11 @@ LiteratureMind 不包含账号、云同步、遥测、在线检索、远程 AI �
 
 数据库备份不复制 `assets\original\` 中的研究板图片。换机、完整灾备或迁移数据时，应复制整个 `LiteratureMind\` 目录。
 
-## Windows 0.11.0
+## Windows 0.12.0
 
 - 便携 EXE：`src-tauri/target/release/literature-mind.exe`
-- 当前用户安装包：`src-tauri/target/release/bundle/nsis/LiteratureMind_0.11.0_x64-setup.exe`
-- Zotero 7–9 插件：`zotero-plugin/dist/LiteratureMind-Zotero-0.1.5.xpi`
+- 当前用户安装包：`src-tauri/target/release/bundle/nsis/LiteratureMind_0.12.0_x64-setup.exe`
+- Zotero 7–9 插件：`zotero-plugin/dist/LiteratureMind-Zotero-0.1.9.xpi`
 - 安装包未使用代码签名证书，可能触发 Windows SmartScreen；请按安装文档核对 SHA-256。
 
 ## 本地开发
@@ -95,7 +95,7 @@ literature-mind/
 
 ## 当前边界与后续方向
 
-当前研究板尚不支持多选、框选、分组、复制、图片缩略图和完整研究板导出；论文工作台中的研究内容也还不能直接投递到研究板。Zotero 插件首版只覆盖单篇文献和当前 PDF 划线发送，不提供双向同步、批量发送或 Zotero 写操作。
+当前研究板尚不支持多选、框选、分组、复制、图片缩略图和导出时自动复制图片原件；论文工作台中的关键条目和论文笔记已经可以作为跟随来源或冻结快照投递到研究板。Zotero 插件首版只覆盖单篇文献和当前 PDF 划线发送；划线可选择发送原文、Translate for Zotero 当前译文或双语内容。文献已在 LiteratureMind 时会直接写入其论文工作台，尚未导入时才要求选择项目或模块。当前不提供双向同步、批量发送或 Zotero 写操作。
 
 后续优先级和明确边界见[路线图](docs/ROADMAP.md)。
 

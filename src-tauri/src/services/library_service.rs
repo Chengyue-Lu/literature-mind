@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
 use std::process::Command;
 
 use rusqlite::{Connection, TransactionBehavior};
@@ -165,33 +164,31 @@ pub fn list_attachments(
     repository::list_attachments(connection, paper_id)
 }
 
-pub fn resolve_attachment_path(
-    connection: &Connection,
-    attachment_id: &str,
-) -> Result<PathBuf, AppError> {
-    let path = repository::attachment_path(connection, attachment_id)?;
-    if !path.is_file() {
-        return Err(AppError::NotFound(format!(
-            "本地附件不存在：{}",
-            path.display()
-        )));
-    }
-    path.canonicalize().map_err(|source| AppError::Io {
-        context: format!("无法确认附件路径 {}", path.display()),
-        source,
-    })
-}
-
 pub fn open_attachment(connection: &Connection, attachment_id: &str) -> Result<(), AppError> {
-    let path = resolve_attachment_path(connection, attachment_id)?;
+    let attachment_key = repository::attachment_zotero_key(connection, attachment_id)?;
+    let url = zotero_open_pdf_url(&attachment_key)?;
     Command::new("explorer.exe")
-        .arg(&path)
+        .arg(&url)
         .spawn()
         .map_err(|source| AppError::Io {
-            context: format!("无法使用 Windows 默认应用打开 {}", path.display()),
+            context: format!("无法通过 Zotero 打开附件 {attachment_key}"),
             source,
         })?;
     Ok(())
+}
+
+pub fn zotero_open_pdf_url(attachment_key: &str) -> Result<String, AppError> {
+    let key = attachment_key.trim();
+    if key.len() != 8
+        || !key
+            .bytes()
+            .all(|character| character.is_ascii_uppercase() || character.is_ascii_digit())
+    {
+        return Err(AppError::Validation(
+            "Zotero 附件 Key 必须是 8 位大写字母或数字".to_string(),
+        ));
+    }
+    Ok(format!("zotero://open-pdf/library/items/{key}"))
 }
 
 pub fn remove_from_project(

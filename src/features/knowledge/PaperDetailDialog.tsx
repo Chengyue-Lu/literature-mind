@@ -8,6 +8,7 @@ import type {
   PaperProjectMembership,
   StandaloneNote,
 } from "../../types/knowledge";
+import type { ResearchBoard, ResearchBoardSourceType, ResearchBoardSummary } from "../../types/board";
 import type { RebindCandidate } from "../../types/sync";
 import type { EvidenceLane, ResearchModule } from "../../types/workspace";
 import { libraryApi } from "../library/libraryApi";
@@ -16,11 +17,18 @@ import { syncApi } from "../library/syncApi";
 import { RelationsPanel } from "../relations/RelationsPanel";
 import { workspaceApi } from "../projects/workspaceApi";
 import { toErrorMessage } from "../zotero/probeApi";
+import { boardApi } from "../boards/boardApi";
 import { knowledgeApi } from "./knowledgeApi";
 import { MarkdownPreview } from "./MarkdownPreview";
 
 export type DetailTab = "overview" | "info" | "knowledge" | "notes" | "relations" | "projects";
 type Flush = () => Promise<void>;
+interface BoardDeliveryTarget {
+  sourceType: ResearchBoardSourceType;
+  sourceId: string;
+  title: string;
+  bodyMd: string;
+}
 
 const ENTRY_LABELS: Record<KnowledgeEntryType, string> = {
   conclusion: "结论",
@@ -54,6 +62,8 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "ove
   const [tab, setTab] = useState<DetailTab>(initialTab);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [boardDelivery, setBoardDelivery] = useState<BoardDeliveryTarget | null>(null);
+  const [deliveryStatus, setDeliveryStatus] = useState("");
   const flushRef = useRef<Flush>(async () => {});
   const backgroundCheckedPaper = useRef<string | null>(null);
 
@@ -170,6 +180,12 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "ove
               reload={reloadEntries}
               onGraphChanged={onGraphChanged}
               onError={setError}
+              onSendToBoard={currentProjectId ? (entry) => setBoardDelivery({
+                sourceType: "knowledge",
+                sourceId: entry.id,
+                title: entry.title || entry.contentMd.slice(0, 40) || "关键条目",
+                bodyMd: entry.contentMd,
+              }) : undefined}
             />
           ) : null}
           {!loading && info && tab === "notes" ? (
@@ -181,6 +197,12 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "ove
               reload={reloadNotes}
               registerFlush={(flush) => { flushRef.current = flush; }}
               onError={setError}
+              onSendToBoard={currentProjectId ? (note) => setBoardDelivery({
+                sourceType: "paper_note",
+                sourceId: note.id,
+                title: note.title || "论文笔记",
+                bodyMd: note.contentMd,
+              }) : undefined}
             />
           ) : null}
           {!loading && tab === "relations" ? (
@@ -203,6 +225,21 @@ export function PaperDetailDialog({ paperId, currentProjectId, initialTab = "ove
             />
           ) : null}
         </div>
+        {deliveryStatus ? <div className="paper-board-delivery-status">{deliveryStatus}</div> : null}
+        {boardDelivery && currentProjectId ? (
+          <ResearchBoardDeliveryDialog
+            projectId={currentProjectId}
+            paperId={paperId}
+            target={boardDelivery}
+            onClose={() => setBoardDelivery(null)}
+            onDelivered={(boardName) => {
+              setBoardDelivery(null);
+              setDeliveryStatus(`已发送到研究板“${boardName}”`);
+              window.setTimeout(() => setDeliveryStatus(""), 2600);
+            }}
+            onError={setError}
+          />
+        ) : null}
       </section>
   );
 }
@@ -451,13 +488,14 @@ function ProjectsPanel({ paperId, currentProjectId, onGraphChanged, onError }: {
   );
 }
 
-function KnowledgePanel({ paperId, entries, focusedEntryId, reload, onGraphChanged, onError }: {
+function KnowledgePanel({ paperId, entries, focusedEntryId, reload, onGraphChanged, onError, onSendToBoard }: {
   paperId: string;
   entries: KnowledgeEntry[];
   focusedEntryId?: string;
   reload: () => Promise<void>;
   onGraphChanged: () => Promise<void>;
   onError: (error: string) => void;
+  onSendToBoard?: (entry: KnowledgeEntry) => void;
 }) {
   const [editing, setEditing] = useState<KnowledgeEntry | null>(null);
   const [entryType, setEntryType] = useState<KnowledgeEntryType>("conclusion");
@@ -497,12 +535,13 @@ function KnowledgePanel({ paperId, entries, focusedEntryId, reload, onGraphChang
           {(Object.keys(ENTRY_LABELS) as KnowledgeEntryType[]).map((type) => <button type="button" key={type} onClick={() => startNew(type)}>+ {ENTRY_LABELS[type]}</button>)}
         </div>
         {entries.map((entry) => (
-          <article draggable key={entry.id} onDragStart={() => { dragId.current = entry.id; }} onDragOver={(event) => event.preventDefault()} onDrop={() => void reorder(entry.id)}>
+          <article draggable key={entry.id} onDragStart={() => { dragId.current = entry.id; }} onDragOver={(event) => event.preventDefault()} onDrop={() => void reorder(entry.id)} onContextMenu={(event) => { if (!onSendToBoard) return; event.preventDefault(); onSendToBoard(entry); }}>
             <button type="button" onClick={() => edit(entry)}>
               <span>{ENTRY_LABELS[entry.entryType]} {entry.isPromoted ? "· 已提升" : ""}</span>
               <strong>{entry.title || entry.contentMd.slice(0, 40)}</strong>
             </button>
             <div>
+              {onSendToBoard ? <button type="button" onClick={() => onSendToBoard(entry)}>发送到研究板</button> : null}
               <button type="button" onClick={() => void knowledgeApi.promoteEntry(entry.id, !entry.isPromoted).then(async () => { await reload(); await onGraphChanged(); }).catch((reason) => onError(toErrorMessage(reason)))}>{entry.isPromoted ? "撤销提升" : "提升"}</button>
               <button className="danger" type="button" onClick={() => { if (window.confirm("删除该关键条目？")) void knowledgeApi.deleteEntry(entry.id).then(reload).then(onGraphChanged).catch((reason) => onError(toErrorMessage(reason))); }}>删除</button>
             </div>
@@ -520,7 +559,7 @@ function KnowledgePanel({ paperId, entries, focusedEntryId, reload, onGraphChang
   );
 }
 
-function NotesPanel({ paperId, notes, focusedEntityId, zoteroNotes, reload, registerFlush, onError }: {
+function NotesPanel({ paperId, notes, focusedEntityId, zoteroNotes, reload, registerFlush, onError, onSendToBoard }: {
   paperId: string;
   notes: Note[];
   focusedEntityId?: string;
@@ -528,6 +567,7 @@ function NotesPanel({ paperId, notes, focusedEntityId, zoteroNotes, reload, regi
   reload: () => Promise<void>;
   registerFlush: (flush: Flush) => void;
   onError: (error: string) => void;
+  onSendToBoard?: (note: Note) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(
     notes.some((note) => note.id === focusedEntityId) ? focusedEntityId ?? null : notes[0]?.id ?? null,
@@ -576,7 +616,7 @@ function NotesPanel({ paperId, notes, focusedEntityId, zoteroNotes, reload, regi
       <section className="note-editor">
         {selected ? (
           <>
-            <div className="note-editor-heading"><span>{status}</span><button className="danger" type="button" onClick={() => { if (window.confirm("删除该笔记及全部子笔记？")) void knowledgeApi.deleteNote(selected.id).then(async () => { setSelectedId(null); await reload(); }).catch((reason) => onError(toErrorMessage(reason))); }}>删除笔记树</button></div>
+            <div className="note-editor-heading"><span>{status}</span>{onSendToBoard ? <button type="button" onClick={() => onSendToBoard(selected)} onContextMenu={(event) => { event.preventDefault(); onSendToBoard(selected); }}>发送到研究板</button> : null}<button className="danger" type="button" onClick={() => { if (window.confirm("删除该笔记及全部子笔记？")) void knowledgeApi.deleteNote(selected.id).then(async () => { setSelectedId(null); await reload(); }).catch((reason) => onError(toErrorMessage(reason))); }}>删除笔记树</button></div>
             <input value={title} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} />
             <div className="note-editor-columns">
               <textarea value={content} onChange={(event) => { setContent(event.target.value); setDirty(true); }} placeholder="Markdown；公式示例：$E=mc^2$" />
@@ -587,4 +627,101 @@ function NotesPanel({ paperId, notes, focusedEntityId, zoteroNotes, reload, regi
       </section>
     </div>
   );
+}
+
+function ResearchBoardDeliveryDialog({ projectId, paperId, target, onClose, onDelivered, onError }: {
+  projectId: string;
+  paperId: string;
+  target: BoardDeliveryTarget;
+  onClose: () => void;
+  onDelivered: (boardName: string) => void;
+  onError: (error: string) => void;
+}) {
+  const [boards, setBoards] = useState<ResearchBoardSummary[]>([]);
+  const [boardId, setBoardId] = useState("");
+  const [board, setBoard] = useState<ResearchBoard | null>(null);
+  const [targetItemId, setTargetItemId] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  useEffect(() => {
+    let active = true;
+    void boardApi.listBoards(projectId)
+      .then((loaded) => {
+        if (!active) return;
+        setBoards(loaded);
+        setBoardId(loaded[0]?.id ?? "");
+      })
+      .catch((reason) => onError(toErrorMessage(reason)));
+    return () => { active = false; };
+  }, [onError, projectId]);
+
+  useEffect(() => {
+    if (!boardId) { setBoard(null); return; }
+    let active = true;
+    void boardApi.getBoard(boardId)
+      .then((loaded) => {
+        if (!active) return;
+        setBoard(loaded);
+        const matching = loaded.items.filter((item) => item.itemType === "paper" && item.refId === paperId);
+        setTargetItemId((current) => matching.some((item) => item.id === current)
+          ? current
+          : matching.length === 1 ? matching[0]!.id : "");
+      })
+      .catch((reason) => onError(toErrorMessage(reason)));
+    return () => { active = false; };
+  }, [boardId, onError]);
+
+  const paperCards = board?.items.filter((item) => item.itemType === "paper" && item.refId === paperId) ?? [];
+  const alreadyDelivered = board?.items.some((item) =>
+    item.sources.some((source) => source.sourceType === target.sourceType && source.sourceId === target.sourceId),
+  ) ?? false;
+  const deliver = async () => {
+    if (!board) return;
+    setBusy(true);
+    try {
+      const maxX = board.items.reduce((value, item) => Math.max(value, item.x + item.width), 80);
+      const maxY = board.items.reduce((value, item) => Math.max(value, item.y), 80);
+      await boardApi.deliverSource({
+        boardId: board.id,
+        paperId,
+        sourceType: target.sourceType,
+        sourceId: target.sourceId,
+        targetItemId: targetItemId || null,
+        x: Math.min(maxX + 40, 3600),
+        y: Math.min(maxY, 2600),
+      });
+      onDelivered(board.name);
+    } catch (reason) {
+      onError(toErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <div className="paper-board-delivery-backdrop" role="presentation" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="paper-board-delivery-dialog" role="dialog" aria-modal="true" aria-label="发送到研究板">
+      <header><div><span className="eyebrow">Send to research board</span><h2>发送“{target.title}”</h2></div><button className="secondary" type="button" onClick={onClose}>关闭</button></header>
+      {!boards.length ? <div className="detail-empty">当前项目还没有研究板，请先在“空间研究板”中创建。</div> : <>
+        <article className="paper-board-delivery-preview"><span>{target.sourceType === "knowledge" ? "关键条目" : "论文笔记"}</span><strong>{target.title}</strong><p>{target.bodyMd || "暂无正文"}</p></article>
+        <label>研究板<select aria-label="目标研究板" value={boardId} onChange={(event) => { setBoardId(event.target.value); setTargetItemId(""); }}>{boards.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name} · {candidate.itemCount} 项</option>)}</select></label>
+        <fieldset><legend>投递方式</legend>
+          <label className={!targetItemId ? "is-active" : ""}><input type="radio" name="board-delivery-target" checked={!targetItemId} onChange={() => setTargetItemId("")} /><span><strong>独立内容卡</strong><small>单独排布、连接和调整尺寸</small></span></label>
+          {paperCards.map((item) => <label className={targetItemId === item.id ? "is-active" : ""} key={item.id}><input type="radio" name="board-delivery-target" checked={targetItemId === item.id} onChange={() => setTargetItemId(item.id)} /><span><strong>附加到文献卡</strong><small>{item.referenceTitle || item.title}</small></span></label>)}
+          {!paperCards.length ? <small>该研究板没有这篇文献的卡片，仍可作为独立内容卡投递。</small> : null}
+        </fieldset>
+        {alreadyDelivered ? <div className="notice">这项内容已经位于所选研究板中，无需重复发送。</div> : <p>默认跟随论文工作台中的最新内容；投递后可在研究板中冻结为快照。</p>}
+        <button type="button" disabled={!board || busy || alreadyDelivered} onClick={() => void deliver()}>{busy ? "发送中…" : alreadyDelivered ? "已在研究板中" : "发送到研究板"}</button>
+      </>}
+    </section>
+  </div>;
 }

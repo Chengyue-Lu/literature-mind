@@ -94,3 +94,37 @@ test("normalizes optional excerpt metadata", () => {
     },
   );
 });
+
+test("builds a targetless excerpt payload for a paper already in LiteratureMind", () => {
+  assert.deepEqual(
+    plain(core.buildExcerptPayload(
+      "ABCD1234",
+      null,
+      { text: "existing paper excerpt", key: "ANNOT001" },
+      "conclusion",
+    )),
+    {
+      itemKey: "ABCD1234",
+      projectId: null,
+      moduleId: null,
+      text: "existing paper excerpt",
+      comment: null,
+      pageLabel: null,
+      annotationKey: "ANNOT001",
+      entryType: "conclusion",
+    },
+  );
+});
+
+test("selects original, translated, or bilingual excerpt content", () => {
+  assert.equal(core.selectExcerptText("  source text  ", "", "original"), "source text");
+  assert.equal(core.selectExcerptText("source text", "译文", "translation"), "译文");
+  assert.equal(
+    core.selectExcerptText("source text", "译文", "bilingual"),
+    "原文\nsource text\n\n译文\n译文",
+  );
+  assert.throws(
+    () => core.selectExcerptText("source text", "", "translation"),
+    /尚未读取到译文/,
+  );
+});

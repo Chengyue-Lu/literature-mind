@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::error::AppError;
 
-pub const LATEST_SCHEMA_VERSION: u32 = 11;
+pub const LATEST_SCHEMA_VERSION: u32 = 12;
 const MIGRATIONS: &[(u32, &str, &str)] = &[
     (
         1,
@@ -65,6 +65,11 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
         11,
         "evidence_items_and_project_tags",
         include_str!("../../migrations/0011_evidence_items_and_project_tags.sql"),
+    ),
+    (
+        12,
+        "research_board_sources",
+        include_str!("../../migrations/0012_research_board_sources.sql"),
     ),
 ];
 
@@ -235,7 +240,7 @@ mod tests {
 
     use crate::data_root::DataPaths;
 
-    use super::initialize_database;
+    use super::{initialize_database, LATEST_SCHEMA_VERSION};
 
     fn test_paths(name: &str) -> (std::path::PathBuf, DataPaths) {
         let selected =
@@ -249,7 +254,7 @@ mod tests {
     fn initializes_full_schema_pragmas_and_daily_backup() {
         let (selected, paths) = test_paths("schema");
         let runtime = initialize_database(&paths).expect("database should initialize");
-        assert_eq!(runtime.schema_version, 11);
+        assert_eq!(runtime.schema_version, LATEST_SCHEMA_VERSION);
         assert!(!runtime.instance_uuid.is_empty());
         let journal: String = runtime
             .connection
@@ -281,6 +286,7 @@ mod tests {
             "research_assets",
             "research_boards",
             "research_board_items",
+            "research_board_item_sources",
             "research_board_edges",
             "paper_relations",
             "graph_nodes",
@@ -394,7 +400,7 @@ mod tests {
         drop(legacy);
 
         let runtime = initialize_database(&paths).expect("v2 migration should succeed");
-        assert_eq!(runtime.schema_version, 11);
+        assert_eq!(runtime.schema_version, LATEST_SCHEMA_VERSION);
         let details: (String, String) = runtime.connection.query_row(
             "SELECT evidence_location, custom_label FROM paper_relations WHERE id = 'relation-1'",
             [],
@@ -436,7 +442,7 @@ mod tests {
         drop(legacy);
 
         let runtime = initialize_database(&paths).expect("v3 migration should succeed");
-        assert_eq!(runtime.schema_version, 11);
+        assert_eq!(runtime.schema_version, LATEST_SCHEMA_VERSION);
         let indexed: bool = runtime
             .connection
             .query_row(
@@ -493,7 +499,7 @@ mod tests {
         drop(legacy);
 
         let runtime = initialize_database(&paths).expect("v8 migration should succeed");
-        assert_eq!(runtime.schema_version, 11);
+        assert_eq!(runtime.schema_version, LATEST_SCHEMA_VERSION);
         let lane: (String, String) = runtime
             .connection
             .query_row(
@@ -518,6 +524,104 @@ mod tests {
                 .file_name()
                 .to_string_lossy()
                 .starts_with("migration-pre-v7-")));
+        drop(runtime);
+        fs::remove_dir_all(selected).expect("migration test should clean");
+    }
+
+    #[test]
+    fn migrates_v11_research_boards_to_stable_multi_source_references() {
+        let (selected, paths) = test_paths("migration-v12");
+        let legacy = Connection::open(&paths.database).expect("v11 database should open");
+        for migration in [
+            include_str!("../../migrations/0001_initial.sql"),
+            include_str!("../../migrations/0002_relation_details.sql"),
+            include_str!("../../migrations/0003_search_index_sync.sql"),
+            include_str!("../../migrations/0004_standalone_notes.sql"),
+            include_str!("../../migrations/0005_scoped_standalone_notes.sql"),
+            include_str!("../../migrations/0006_standalone_note_positions.sql"),
+            include_str!("../../migrations/0007_workspace_persistence.sql"),
+            include_str!("../../migrations/0008_module_evidence_lanes.sql"),
+            include_str!("../../migrations/0009_local_note_references.sql"),
+            include_str!("../../migrations/0010_research_boards.sql"),
+            include_str!("../../migrations/0011_evidence_items_and_project_tags.sql"),
+        ] {
+            legacy
+                .execute_batch(migration)
+                .expect("legacy migration should apply");
+        }
+        legacy
+            .execute_batch(
+                "INSERT INTO app_meta(key, value) VALUES ('schema_version', '11');
+                 INSERT INTO projects(id, name, created_at, updated_at)
+                 VALUES ('project-v11', 'Legacy board project', 'now', 'now');
+                 INSERT INTO papers(id, zotero_item_key, item_type, title, imported_at, refreshed_at)
+                 VALUES ('paper-v11', 'MIGRATEV11', 'journalArticle', 'Legacy paper', 'now', 'now');
+                 INSERT INTO project_papers(project_id, paper_id, importance, project_role, added_at, updated_at)
+                 VALUES ('project-v11', 'paper-v11', 3, 'supporting', 'now', 'now');
+                 INSERT INTO knowledge_entries(
+                   id, paper_id, entry_type, title, content_md, created_at, updated_at
+                 ) VALUES ('entry-v11', 'paper-v11', 'conclusion', 'Legacy conclusion', 'Body', 'now', 'now');
+                 INSERT INTO research_boards(
+                   id, project_id, name, template_type, created_at, updated_at
+                 ) VALUES ('board-v11', 'project-v11', 'Legacy board', 'blank', 'now', 'now');
+                 INSERT INTO research_board_items(
+                   id, board_id, item_type, ref_id, title, x, y, width, height, created_at, updated_at
+                 ) VALUES (
+                   'board-item-v11', 'board-v11', 'knowledge', 'entry-v11',
+                   'Legacy conclusion', 80, 80, 280, 160, 'now', 'now'
+                 );",
+            )
+            .expect("v11 data should seed");
+        drop(legacy);
+
+        let runtime = initialize_database(&paths).expect("v12 migration should succeed");
+        assert_eq!(runtime.schema_version, LATEST_SCHEMA_VERSION);
+        let source_table: bool = runtime
+            .connection
+            .query_row(
+                "SELECT EXISTS(
+                   SELECT 1 FROM sqlite_master
+                   WHERE type = 'table' AND name = 'research_board_item_sources'
+                 )",
+                [],
+                |row| row.get(0),
+            )
+            .expect("source table should exist");
+        let legacy_delete_trigger: bool = runtime
+            .connection
+            .query_row(
+                "SELECT EXISTS(
+                   SELECT 1 FROM sqlite_master
+                   WHERE type = 'trigger' AND name = 'research_board_knowledge_item_ad'
+                 )",
+                [],
+                |row| row.get(0),
+            )
+            .expect("legacy trigger state should read");
+        assert!(source_table);
+        assert!(!legacy_delete_trigger);
+        runtime
+            .connection
+            .execute("DELETE FROM knowledge_entries WHERE id = 'entry-v11'", [])
+            .expect("legacy source should delete");
+        let board_item_survives: bool = runtime
+            .connection
+            .query_row(
+                "SELECT EXISTS(
+                   SELECT 1 FROM research_board_items WHERE id = 'board-item-v11'
+                 )",
+                [],
+                |row| row.get(0),
+            )
+            .expect("board item should remain diagnosable");
+        assert!(board_item_survives);
+        assert!(fs::read_dir(&paths.backups_auto)
+            .expect("backup directory should list")
+            .filter_map(Result::ok)
+            .any(|entry| entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("migration-pre-v11-")));
         drop(runtime);
         fs::remove_dir_all(selected).expect("migration test should clean");
     }

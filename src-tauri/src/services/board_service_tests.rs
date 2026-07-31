@@ -6,13 +6,14 @@ use crate::data_root::DataPaths;
 use crate::db::{initialize_database, DatabaseRuntime};
 use crate::models::board::{
     BoardViewportInput, CreateResearchBoardEdgeInput, CreateResearchBoardInput,
-    CreateResearchBoardItemInput, ImportResearchAssetInput, UpdateResearchBoardInput,
-    UpdateResearchBoardItemInput,
+    CreateResearchBoardItemInput, DeliverResearchBoardSourceInput, FreezeResearchBoardSourceInput,
+    ImportResearchAssetInput, UpdateResearchBoardInput, UpdateResearchBoardItemInput,
 };
 
 use super::board_service::{
-    create_board, create_edge, create_item, delete_board, get_asset_bytes, get_board, import_asset,
-    list_boards, save_viewport, update_board, update_item,
+    create_board, create_edge, create_item, delete_board, deliver_source, freeze_source,
+    get_asset_bytes, get_board, import_asset, list_boards, list_source_options, save_viewport,
+    update_board, update_item,
 };
 
 fn runtime() -> (std::path::PathBuf, DataPaths, DatabaseRuntime) {
@@ -239,5 +240,182 @@ fn research_board_templates_layout_edges_assets_and_viewport_persist() {
     assert_eq!((remaining_items, remaining_edges), (0, 0));
     assert_eq!((remaining_assets, remaining_papers), (1, 1));
     drop(reopened);
+    fs::remove_dir_all(selected).expect("test root should clean");
+}
+
+#[test]
+fn research_board_sources_follow_freeze_attach_and_survive_missing_origins() {
+    let (selected, paths, mut database) = runtime();
+    database
+        .connection
+        .execute_batch(
+            "INSERT INTO knowledge_entries(
+               id, paper_id, entry_type, title, content_md, sort_order, created_at, updated_at
+             ) VALUES (
+               'entry-board', 'paper-board', 'conclusion', '初始结论', '初始正文', 0, 'now', 'now'
+             );
+             INSERT INTO notes(
+               id, paper_id, parent_note_id, title, content_md, sort_order, created_at, updated_at
+             ) VALUES (
+               'paper-note-board', 'paper-board', NULL, '实验笔记', '笔记正文', 0, 'now', 'now'
+             );",
+        )
+        .expect("source content should seed");
+    let board = create_board(
+        &mut database.connection,
+        &paths,
+        CreateResearchBoardInput {
+            project_id: "project-board".to_string(),
+            module_id: None,
+            name: "内容研究板".to_string(),
+            description: String::new(),
+            template_type: "blank".to_string(),
+        },
+    )
+    .expect("board should create");
+    let paper_item = create_item(
+        &mut database.connection,
+        &paths,
+        CreateResearchBoardItemInput {
+            board_id: board.id.clone(),
+            item_type: "paper".to_string(),
+            ref_id: Some("paper-board".to_string()),
+            asset_id: None,
+            title: "Board paper".to_string(),
+            body_md: String::new(),
+            x: 80.0,
+            y: 80.0,
+            width: 300.0,
+            height: 180.0,
+        },
+    )
+    .expect("paper card should create");
+    assert_eq!(
+        list_source_options(&database.connection, "paper-board".to_string())
+            .expect("options should list")
+            .len(),
+        2
+    );
+
+    let delivered = deliver_source(
+        &mut database.connection,
+        &paths,
+        DeliverResearchBoardSourceInput {
+            board_id: board.id.clone(),
+            paper_id: "paper-board".to_string(),
+            source_type: "knowledge".to_string(),
+            source_id: "entry-board".to_string(),
+            target_item_id: None,
+            x: 520.0,
+            y: 120.0,
+        },
+    )
+    .expect("knowledge should deliver");
+    let source_card = delivered
+        .items
+        .iter()
+        .find(|item| !item.sources.is_empty())
+        .expect("standalone source card should exist");
+    assert_eq!(source_card.sources[0].title, "初始结论");
+    let source_id = source_card.sources[0].id.clone();
+
+    let attached = deliver_source(
+        &mut database.connection,
+        &paths,
+        DeliverResearchBoardSourceInput {
+            board_id: board.id.clone(),
+            paper_id: "paper-board".to_string(),
+            source_type: "paper_note".to_string(),
+            source_id: "paper-note-board".to_string(),
+            target_item_id: Some(paper_item.id.clone()),
+            x: 0.0,
+            y: 0.0,
+        },
+    )
+    .expect("paper note should attach");
+    assert_eq!(
+        attached
+            .items
+            .iter()
+            .find(|item| item.id == paper_item.id)
+            .expect("paper item should remain")
+            .sources
+            .len(),
+        1
+    );
+    assert!(deliver_source(
+        &mut database.connection,
+        &paths,
+        DeliverResearchBoardSourceInput {
+            board_id: board.id.clone(),
+            paper_id: "paper-board".to_string(),
+            source_type: "knowledge".to_string(),
+            source_id: "entry-board".to_string(),
+            target_item_id: Some(paper_item.id),
+            x: 0.0,
+            y: 0.0,
+        },
+    )
+    .is_err());
+
+    database
+        .connection
+        .execute(
+            "UPDATE knowledge_entries SET title = '跟随后的结论', content_md = '跟随正文'
+             WHERE id = 'entry-board'",
+            [],
+        )
+        .expect("live source should update");
+    let following = get_board(&database.connection, board.id.clone()).expect("board should load");
+    let following_source = following
+        .items
+        .iter()
+        .flat_map(|item| &item.sources)
+        .find(|source| source.id == source_id)
+        .expect("source should remain");
+    assert_eq!(following_source.title, "跟随后的结论");
+
+    freeze_source(
+        &mut database.connection,
+        &paths,
+        FreezeResearchBoardSourceInput {
+            id: source_id.clone(),
+            is_frozen: true,
+        },
+    )
+    .expect("source should freeze");
+    database
+        .connection
+        .execute(
+            "UPDATE knowledge_entries SET title = '冻结后修改' WHERE id = 'entry-board'",
+            [],
+        )
+        .expect("origin should update");
+    let frozen = get_board(&database.connection, board.id.clone()).expect("board should reload");
+    let frozen_source = frozen
+        .items
+        .iter()
+        .flat_map(|item| &item.sources)
+        .find(|source| source.id == source_id)
+        .expect("frozen source should remain");
+    assert!(frozen_source.is_frozen);
+    assert_eq!(frozen_source.title, "跟随后的结论");
+
+    database
+        .connection
+        .execute("DELETE FROM knowledge_entries WHERE id = 'entry-board'", [])
+        .expect("origin should delete");
+    let missing =
+        get_board(&database.connection, board.id).expect("board should survive source deletion");
+    let missing_source = missing
+        .items
+        .iter()
+        .flat_map(|item| &item.sources)
+        .find(|source| source.id == source_id)
+        .expect("missing source record should remain");
+    assert!(missing_source.is_missing);
+    assert_eq!(missing_source.title, "跟随后的结论");
+
+    drop(database);
     fs::remove_dir_all(selected).expect("test root should clean");
 }
