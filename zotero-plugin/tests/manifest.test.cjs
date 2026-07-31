@@ -16,7 +16,7 @@ test("declares the Zotero 9 manifest fields required by the installer", () => {
   assert.equal(manifest.manifest_version, 2);
   assert.equal(typeof zotero?.id, "string");
   assert.match(zotero.update_url, /^https:\/\//);
-  assert.equal(zotero.strict_min_version, "7.0");
+  assert.equal(zotero.strict_min_version, "9.0");
   assert.equal(zotero.strict_max_version, "9.0.*");
 });
 
@@ -27,6 +27,7 @@ test("keeps the update manifest aligned with the packaged plugin", () => {
   assert.ok(release.update_link.endsWith(
     `LiteratureMind-Zotero-${manifest.version}.xpi`,
   ));
+  assert.match(release.update_hash, /^sha256:[0-9a-f]{64}$/);
   assert.deepEqual(
     release.applications.zotero,
     {
@@ -73,4 +74,44 @@ test("ships the custom target picker resources", () => {
   assert.match(styles, /\.destination-bar\[hidden\]\s*\{[^}]*display:\s*none/s);
   assert.match(styles, /\.entry-type-menu\s*\{[^}]*background-color:\s*#fff/s);
   assert.match(styles, /\.entry-type-menu\[hidden\]\s*\{[^}]*display:\s*none/s);
+});
+
+test("ships a Zotero preference pane for pairing and fallback token setup", () => {
+  for (const name of ["preferences.xhtml", "preferences.css", "preferences.js"]) {
+    assert.equal(
+      fs.existsSync(path.join(pluginRoot, "chrome", "content", name)),
+      true,
+      `${name} should be packaged`,
+    );
+  }
+  const source = fs.readFileSync(path.join(pluginRoot, "literature-mind.js"), "utf8");
+  assert.match(source, /Zotero\.PreferencePanes\.register/);
+  assert.match(source, /preferencesPaneID\s*=\s*await Zotero\.PreferencePanes\.register/);
+  assert.match(source, /src:\s*`\$\{rootURI\}chrome\/content\/preferences\.xhtml`/);
+  assert.match(source, /scripts:\s*\[`\$\{rootURI\}chrome\/content\/preferences\.js`\]/);
+  assert.match(source, /\/v1\/pair/);
+  assert.match(source, /\/v1\/session/);
+
+  const preferenceSource = fs.readFileSync(
+    path.join(pluginRoot, "chrome", "content", "preferences.js"),
+    "utf8",
+  );
+  const preferenceMarkup = fs.readFileSync(
+    path.join(pluginRoot, "chrome", "content", "preferences.xhtml"),
+    "utf8",
+  );
+  assert.match(preferenceSource, /initialized:\s*false/);
+  assert.doesNotMatch(preferenceMarkup, /onload=/);
+  assert.match(
+    preferenceSource,
+    /document\.addEventListener\("load",\s*handleLiteratureMindPreferencePaneLoad,\s*true\)/s,
+  );
+  assert.match(preferenceSource, /event\.target\?\.id\s*!==\s*"literaturemind-preferences"/);
+  assert.doesNotMatch(
+    preferenceSource,
+    /initializeLiteratureMindPreferences\(\);\s*$/,
+  );
+  assert.doesNotMatch(preferenceSource, /setTimeout\(/);
+  assert.match(source, /BRIDGE_REQUEST_TIMEOUT_MS\s*=\s*5000/);
+  assert.match(source, /controller\.abort\(\)/);
 });

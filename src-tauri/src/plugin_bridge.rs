@@ -9,11 +9,13 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::config::ensure_config;
 use crate::error::AppError;
-use crate::models::knowledge::{KnowledgeEntryInput, PaperProjectMembership};
+use crate::models::knowledge::{
+    KnowledgeEntryInput, KnowledgeEntrySourceInput, PaperProjectMembership,
+};
 use crate::models::library::{ImportPaperInput, ImportedPaper};
 use crate::models::plugin_bridge::{
-    PluginCaptureResult, PluginExcerptInput, PluginPaperInput, PluginPaperStatus,
-    PluginTargetModule, PluginTargetProject,
+    PluginCaptureResult, PluginExcerptInput, PluginPairingResult, PluginPaperInput,
+    PluginPaperStatus, PluginTargetModule, PluginTargetProject,
 };
 use crate::services::{knowledge_service, library_service, workspace_service};
 use crate::state::AppState;
@@ -125,6 +127,24 @@ async fn route_request(app: &AppHandle, request: HttpRequest) -> Result<(u16, Va
         ));
     }
 
+    if request.method == "POST" && request.path == "/v1/pair" {
+        if !app
+            .state::<AppState>()
+            .complete_plugin_pairing()
+            .map_err(HttpError::from)?
+        {
+            return Err(HttpError::new(
+                403,
+                "LiteratureMind 当前未开启插件配对，请先在应用设置中点击“开始配对”",
+            ));
+        }
+        let token = app
+            .state::<AppState>()
+            .with_runtime(|runtime| Ok(ensure_config(&runtime.paths.config)?.plugin_bridge.token))
+            .map_err(HttpError::from)?;
+        return json_response(200, &PluginPairingResult { token });
+    }
+
     authorize(app, request.headers.get("authorization"))?;
     if request.method == "GET" {
         if let Some(item_key) = paper_status_item_key(&request.path) {
@@ -132,6 +152,7 @@ async fn route_request(app: &AppHandle, request: HttpRequest) -> Result<(u16, Va
         }
     }
     match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "/v1/session") => Ok((200, json!({ "connected": true }))),
         ("GET", "/v1/targets") => json_response(200, &list_targets(app)?),
         ("POST", "/v1/papers") => {
             let input = parse_json::<PluginPaperInput>(&request.body)?;
@@ -160,6 +181,9 @@ fn authorize(app: &AppHandle, authorization: Option<&String>) -> Result<(), Http
     if actual.len() != expected.len() || actual.as_bytes() != expected.as_bytes() {
         return Err(HttpError::new(401, "插件连接令牌无效"));
     }
+    app.state::<AppState>()
+        .mark_plugin_seen()
+        .map_err(HttpError::from)?;
     Ok(())
 }
 
@@ -261,25 +285,35 @@ async fn capture_excerpt(
         content.push_str("\n\n");
         content.push_str(comment.trim());
     }
-    let mut source = Vec::new();
-    if let Some(page) = input
-        .page_label
+    let source = input
+        .attachment_key
         .as_deref()
         .filter(|value| !value.trim().is_empty())
-    {
-        source.push(format!("页码：{page}"));
-    }
-    if let Some(annotation_key) = input
-        .annotation_key
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-    {
-        source.push(format!("Zotero 标注：{annotation_key}"));
-    }
-    if !source.is_empty() {
-        content.push_str("\n\n---\n");
-        content.push_str(&source.join(" · "));
-    }
+        .map(|attachment_key| {
+            validate_item_key(attachment_key, "Zotero PDF 附件 Key")?;
+            if input.page_index.is_some_and(|page_index| page_index < 0) {
+                return Err(HttpError::new(400, "PDF 页码索引不能小于 0"));
+            }
+            Ok(KnowledgeEntrySourceInput {
+                source_kind: "zotero_pdf".to_string(),
+                item_key: input.item_key.clone(),
+                attachment_key: attachment_key.to_string(),
+                page_index: input.page_index,
+                page_label: input
+                    .page_label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
+                annotation_key: input
+                    .annotation_key
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
+            })
+        })
+        .transpose()?;
 
     let entry = app
         .state::<AppState>()
@@ -293,6 +327,7 @@ async fn capture_excerpt(
                     entry_type: input.entry_type,
                     title,
                     content_md: content,
+                    source,
                 },
             )
         })
@@ -304,6 +339,21 @@ async fn capture_excerpt(
         project_id: resolved.project_id,
         module_ids: resolved.module_ids,
     })
+}
+
+fn validate_item_key(value: &str, label: &str) -> Result<(), HttpError> {
+    let valid = value.len() == 8
+        && value
+            .bytes()
+            .all(|character| character.is_ascii_uppercase() || character.is_ascii_digit());
+    if valid {
+        Ok(())
+    } else {
+        Err(HttpError::new(
+            400,
+            format!("{label} 必须是 8 位大写字母或数字"),
+        ))
+    }
 }
 
 fn paper_status_item_key(path: &str) -> Option<&str> {
@@ -548,6 +598,7 @@ async fn write_response(
         201 => "Created",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
         413 => "Payload Too Large",
@@ -591,11 +642,13 @@ mod tests {
     #[test]
     fn parses_excerpt_without_a_target_for_an_existing_paper() {
         let input = parse_json::<PluginExcerptInput>(
-            br#"{"itemKey":"ABCD1234","text":"excerpt","entryType":"conclusion"}"#,
+            br#"{"itemKey":"ABCD1234","text":"excerpt","entryType":"conclusion","attachmentKey":"PDF00001","pageIndex":11}"#,
         )
         .expect("targetless excerpt should parse");
         assert_eq!(input.project_id, None);
         assert_eq!(input.module_id, None);
+        assert_eq!(input.attachment_key.as_deref(), Some("PDF00001"));
+        assert_eq!(input.page_index, Some(11));
     }
 
     #[test]

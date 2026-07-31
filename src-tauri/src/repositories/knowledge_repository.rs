@@ -2,8 +2,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::AppError;
 use crate::models::knowledge::{
-    KnowledgeEntry, Note, PaperInfo, PaperModuleAssignmentInput, PaperModuleMembership,
-    PaperProjectMembership, StandaloneNote, StandaloneNoteReference, ZoteroNote,
+    KnowledgeEntry, KnowledgeEntrySource, KnowledgeEntrySourceInput, Note, PaperInfo,
+    PaperModuleAssignmentInput, PaperModuleMembership, PaperProjectMembership, StandaloneNote,
+    StandaloneNoteReference, ZoteroNote,
 };
 use crate::repositories::library_repository;
 
@@ -237,7 +238,9 @@ pub fn list_knowledge_entries(
 ) -> Result<Vec<KnowledgeEntry>, AppError> {
     let mut statement = connection.prepare(
         "SELECT id, paper_id, entry_type, title, content_md, sort_order,
-                is_promoted, created_at, updated_at
+                is_promoted, created_at, updated_at, source_kind, source_item_key,
+                source_attachment_key, source_page_index, source_page_label,
+                source_annotation_key
          FROM knowledge_entries WHERE paper_id = ?1 ORDER BY sort_order, created_at",
     )?;
     let rows = statement.query_map(params![paper_id], knowledge_from_row)?;
@@ -257,6 +260,21 @@ pub fn touch_paper_activity(
 }
 
 fn knowledge_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<KnowledgeEntry> {
+    let source_kind = row.get::<_, String>(9)?;
+    let source = if source_kind.is_empty() {
+        None
+    } else {
+        let page_label = row.get::<_, String>(13)?;
+        let annotation_key = row.get::<_, String>(14)?;
+        Some(KnowledgeEntrySource {
+            source_kind,
+            item_key: row.get(10)?,
+            attachment_key: row.get(11)?,
+            page_index: row.get(12)?,
+            page_label: (!page_label.is_empty()).then_some(page_label),
+            annotation_key: (!annotation_key.is_empty()).then_some(annotation_key),
+        })
+    };
     Ok(KnowledgeEntry {
         id: row.get(0)?,
         paper_id: row.get(1)?,
@@ -265,6 +283,7 @@ fn knowledge_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<KnowledgeEntr
         content_md: row.get(4)?,
         sort_order: row.get(5)?,
         is_promoted: row.get::<_, i64>(6)? != 0,
+        source,
         created_at: row.get(7)?,
         updated_at: row.get(8)?,
     })
@@ -276,6 +295,7 @@ pub struct NewKnowledgeEntry<'a> {
     pub entry_type: &'a str,
     pub title: &'a str,
     pub content_md: &'a str,
+    pub source: Option<&'a KnowledgeEntrySourceInput>,
     pub sort_order: i64,
     pub now: &'a str,
 }
@@ -287,8 +307,10 @@ pub fn insert_knowledge_entry(
     connection.execute(
         "INSERT INTO knowledge_entries(
             id, paper_id, entry_type, title, content_md, sort_order,
-            is_promoted, created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?7)",
+            is_promoted, created_at, updated_at, source_kind, source_item_key,
+            source_attachment_key, source_page_index, source_page_label,
+            source_annotation_key
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             entry.id,
             entry.paper_id,
@@ -296,7 +318,28 @@ pub fn insert_knowledge_entry(
             entry.title,
             entry.content_md,
             entry.sort_order,
-            entry.now
+            entry.now,
+            entry
+                .source
+                .map(|source| source.source_kind.as_str())
+                .unwrap_or(""),
+            entry
+                .source
+                .map(|source| source.item_key.as_str())
+                .unwrap_or(""),
+            entry
+                .source
+                .map(|source| source.attachment_key.as_str())
+                .unwrap_or(""),
+            entry.source.and_then(|source| source.page_index),
+            entry
+                .source
+                .and_then(|source| source.page_label.as_deref())
+                .unwrap_or(""),
+            entry
+                .source
+                .and_then(|source| source.annotation_key.as_deref())
+                .unwrap_or("")
         ],
     )?;
     Ok(())

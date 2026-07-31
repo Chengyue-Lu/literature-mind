@@ -95,6 +95,20 @@ pub fn open_local_attachment(
 }
 
 #[tauri::command]
+pub fn open_zotero_location(
+    attachment_key: String,
+    page_index: Option<i64>,
+    annotation_key: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    library_service::open_zotero_location(&attachment_key, page_index, annotation_key.as_deref())
+        .map_err(|error| {
+            state.log_error(&error.to_string());
+            error.to_string()
+        })
+}
+
+#[tauri::command]
 pub fn remove_paper_from_project(
     project_id: String,
     paper_id: String,

@@ -541,6 +541,19 @@ function KnowledgePanel({ paperId, entries, focusedEntryId, reload, onGraphChang
               <strong>{entry.title || entry.contentMd.slice(0, 40)}</strong>
             </button>
             <div>
+              {entry.source?.sourceKind === "zotero_pdf" ? (
+                <button
+                  type="button"
+                  title="在 Zotero 阅读器中打开这段内容的来源"
+                  onClick={() => void libraryApi.openZoteroLocation(
+                    entry.source!.attachmentKey,
+                    entry.source!.pageIndex,
+                    entry.source!.annotationKey,
+                  ).catch((reason) => onError(toErrorMessage(reason)))}
+                >
+                  在 Zotero 中定位{entry.source.pageLabel ? ` · ${entry.source.pageLabel} 页` : ""}
+                </button>
+              ) : null}
               {onSendToBoard ? <button type="button" onClick={() => onSendToBoard(entry)}>发送到研究板</button> : null}
               <button type="button" onClick={() => void knowledgeApi.promoteEntry(entry.id, !entry.isPromoted).then(async () => { await reload(); await onGraphChanged(); }).catch((reason) => onError(toErrorMessage(reason)))}>{entry.isPromoted ? "撤销提升" : "提升"}</button>
               <button className="danger" type="button" onClick={() => { if (window.confirm("删除该关键条目？")) void knowledgeApi.deleteEntry(entry.id).then(reload).then(onGraphChanged).catch((reason) => onError(toErrorMessage(reason))); }}>删除</button>

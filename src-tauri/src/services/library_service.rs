@@ -1,7 +1,14 @@
 use std::collections::HashSet;
+#[cfg(not(target_os = "windows"))]
 use std::process::Command;
 
 use rusqlite::{Connection, TransactionBehavior};
+#[cfg(target_os = "windows")]
+use windows::core::HSTRING;
+#[cfg(target_os = "windows")]
+use windows::Win32::UI::Shell::ShellExecuteW;
+#[cfg(target_os = "windows")]
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::config::FieldMapping;
 use crate::data_root::DataPaths;
@@ -166,8 +173,40 @@ pub fn list_attachments(
 
 pub fn open_attachment(connection: &Connection, attachment_id: &str) -> Result<(), AppError> {
     let attachment_key = repository::attachment_zotero_key(connection, attachment_id)?;
-    let url = zotero_open_pdf_url(&attachment_key)?;
-    Command::new("explorer.exe")
+    open_zotero_location(&attachment_key, None, None)
+}
+
+pub fn open_zotero_location(
+    attachment_key: &str,
+    page_index: Option<i64>,
+    annotation_key: Option<&str>,
+) -> Result<(), AppError> {
+    let url = zotero_open_pdf_location_url(attachment_key, page_index, annotation_key)?;
+    launch_zotero_protocol_url(&url, attachment_key)
+}
+
+#[cfg(target_os = "windows")]
+fn launch_zotero_protocol_url(url: &str, attachment_key: &str) -> Result<(), AppError> {
+    let url = HSTRING::from(url);
+    let result = unsafe { ShellExecuteW(None, None, &url, None, None, SW_SHOWNORMAL) };
+    let status = result.0 as isize;
+    if status <= 32 {
+        return Err(AppError::Io {
+            context: format!("无法通过 Zotero 打开附件 {attachment_key}"),
+            source: std::io::Error::other(format!("Windows ShellExecuteW 返回状态 {status}")),
+        });
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn launch_zotero_protocol_url(url: &str, attachment_key: &str) -> Result<(), AppError> {
+    let launcher = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    Command::new(launcher)
         .arg(&url)
         .spawn()
         .map_err(|source| AppError::Io {
@@ -177,7 +216,16 @@ pub fn open_attachment(connection: &Connection, attachment_id: &str) -> Result<(
     Ok(())
 }
 
+#[cfg(test)]
 pub fn zotero_open_pdf_url(attachment_key: &str) -> Result<String, AppError> {
+    zotero_open_pdf_location_url(attachment_key, None, None)
+}
+
+pub fn zotero_open_pdf_location_url(
+    attachment_key: &str,
+    page_index: Option<i64>,
+    annotation_key: Option<&str>,
+) -> Result<String, AppError> {
     let key = attachment_key.trim();
     if key.len() != 8
         || !key
@@ -188,7 +236,37 @@ pub fn zotero_open_pdf_url(attachment_key: &str) -> Result<String, AppError> {
             "Zotero 附件 Key 必须是 8 位大写字母或数字".to_string(),
         ));
     }
-    Ok(format!("zotero://open-pdf/library/items/{key}"))
+    if page_index.is_some_and(|value| value < 0) {
+        return Err(AppError::Validation(
+            "Zotero PDF 页码索引不能小于 0".to_string(),
+        ));
+    }
+    let annotation_key = annotation_key
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if annotation_key.is_some_and(|value| {
+        value.len() != 8
+            || !value
+                .bytes()
+                .all(|character| character.is_ascii_uppercase() || character.is_ascii_digit())
+    }) {
+        return Err(AppError::Validation(
+            "Zotero 标注 Key 必须是 8 位大写字母或数字".to_string(),
+        ));
+    }
+    let mut parameters = Vec::new();
+    if let Some(index) = page_index {
+        parameters.push(format!("page={}", index + 1));
+    }
+    if let Some(annotation_key) = annotation_key {
+        parameters.push(format!("annotation={annotation_key}"));
+    }
+    let query = if parameters.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", parameters.join("&"))
+    };
+    Ok(format!("zotero://open-pdf/library/items/{key}{query}"))
 }
 
 pub fn remove_from_project(

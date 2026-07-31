@@ -1,0 +1,53 @@
+<vbox
+  id="literaturemind-preferences"
+  xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+  xmlns:html="http://www.w3.org/1999/xhtml"
+>
+  <groupbox>
+    <label><html:h2>LiteratureMind 连接</html:h2></label>
+    <html:div class="literaturemind-pref-status-row">
+      <html:span id="literaturemind-pref-status-dot" class="literaturemind-pref-status-dot"></html:span>
+      <html:strong id="literaturemind-pref-status">正在检测…</html:strong>
+    </html:div>
+    <html:p class="literaturemind-pref-muted">先在 LiteratureMind 设置中开始配对，再点击自动连接。</html:p>
+    <hbox class="literaturemind-pref-actions">
+      <button id="literaturemind-pref-pair" label="自动连接" />
+      <button id="literaturemind-pref-refresh" label="重新检测" />
+      <button id="literaturemind-pref-disconnect" label="断开连接" />
+    </hbox>
+    <html:p id="literaturemind-pref-message" class="literaturemind-pref-message"></html:p>
+  </groupbox>
+
+  <groupbox>
+    <label><html:h2>PDF 划线发送</html:h2></label>
+    <html:label class="literaturemind-pref-field">
+      <html:span>默认发送内容</html:span>
+      <html:select id="literaturemind-pref-content-mode">
+        <html:option value="original">原文</html:option>
+        <html:option value="translation">译文</html:option>
+        <html:option value="bilingual">原文 + 译文</html:option>
+      </html:select>
+    </html:label>
+    <html:label class="literaturemind-pref-field">
+      <html:span>划线入口</html:span>
+      <html:select id="literaturemind-pref-action-mode">
+        <html:option value="compatible">兼容模式（工具菜单与快捷键）</html:option>
+        <html:option value="popup">在 PDF 划线弹窗显示按钮</html:option>
+      </html:select>
+    </html:label>
+    <html:p class="literaturemind-pref-muted">兼容模式不会改动 Translate for Zotero 的翻译区域。快捷键：Ctrl+Shift+M。</html:p>
+  </groupbox>
+
+  <groupbox>
+    <label><html:h2>高级与故障排查</html:h2></label>
+    <html:details>
+      <html:summary>手动连接令牌</html:summary>
+      <html:p class="literaturemind-pref-muted">仅在自动配对不可用时使用。</html:p>
+      <html:div class="literaturemind-pref-token-row">
+        <html:input id="literaturemind-pref-token" type="password" autocomplete="off" placeholder="粘贴 LiteratureMind 连接令牌" />
+        <html:button id="literaturemind-pref-save-token" type="button">验证并保存</html:button>
+      </html:div>
+    </html:details>
+    <html:p id="literaturemind-pref-version" class="literaturemind-pref-muted"></html:p>
+  </groupbox>
+</vbox>

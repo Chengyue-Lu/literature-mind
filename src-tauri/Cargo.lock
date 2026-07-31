@@ -2007,7 +2007,7 @@ checksum = "92daf443525c4cce67b150400bc2316076100ce0b3686209eb8cf3c31612e6f0"
 
 [[package]]
 name = "literature-mind"
-version = "0.12.0"
+version = "0.13.1"
 dependencies = [
  "chrono",
  "reqwest",
@@ -2021,6 +2021,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "uuid",
+ "windows",
 ]
 
 [[package]]

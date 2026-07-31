@@ -6,8 +6,9 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::db::{initialize_database, DatabaseRuntime};
 use crate::models::knowledge::{
-    KnowledgeEntryInput, NoteInput, PaperModuleAssignmentInput, StandaloneNoteInput,
-    StandaloneNoteLinkInput, StandaloneNotePositionInput, UpdatePaperProjectInput,
+    KnowledgeEntryInput, KnowledgeEntrySourceInput, NoteInput, PaperModuleAssignmentInput,
+    StandaloneNoteInput, StandaloneNoteLinkInput, StandaloneNotePositionInput,
+    UpdatePaperProjectInput,
 };
 
 use super::knowledge_service::{
@@ -121,6 +122,14 @@ fn knowledge_entries_reorder_promote_persist_and_unpromote() {
             entry_type: "conclusion".to_string(),
             title: "主结论".to_string(),
             content_md: "能量平衡为 **正**。".to_string(),
+            source: Some(KnowledgeEntrySourceInput {
+                source_kind: "zotero_pdf".to_string(),
+                item_key: "ITEM0001".to_string(),
+                attachment_key: "PDF00001".to_string(),
+                page_index: Some(11),
+                page_label: Some("12".to_string()),
+                annotation_key: Some("ANN00001".to_string()),
+            }),
         },
     )
     .expect("entry should create");
@@ -132,6 +141,7 @@ fn knowledge_entries_reorder_promote_persist_and_unpromote() {
             entry_type: "method".to_string(),
             title: "方法".to_string(),
             content_md: "使用 $E=mc^2$。".to_string(),
+            source: None,
         },
     )
     .expect("second entry should create");
@@ -147,6 +157,9 @@ fn knowledge_entries_reorder_promote_persist_and_unpromote() {
         promote_knowledge_entry(&mut database.connection, &paths, first.id.clone(), true)
             .expect("entry should promote");
     assert!(promoted.is_promoted);
+    let source = promoted.source.expect("Zotero source should persist");
+    assert_eq!(source.attachment_key, "PDF00001");
+    assert_eq!(source.page_index, Some(11));
     let graph =
         get_project_graph(&database.connection, project_id.clone()).expect("graph should load");
     assert!(graph
