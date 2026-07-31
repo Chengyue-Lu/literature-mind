@@ -1,6 +1,7 @@
 var Runtime = this;
 var Core = Runtime.LiteratureMindCore;
 var PLUGIN_ID = "";
+var PLUGIN_VERSION = "";
 var BRIDGE_URL = "http://127.0.0.1:23120";
 var TOKEN_PREF = "extensions.literaturemind.bridgeToken";
 var LAST_TARGET_PREF = "extensions.literaturemind.lastTarget";
@@ -18,13 +19,24 @@ var TOOLS_SEPARATOR_ID = "literaturemind-tools-separator";
 var READER_ACTION_ID = "literaturemind-reader-action";
 var TARGET_DIALOG_URL = "chrome://literaturemind/content/target-dialog.xhtml";
 var SELECTION_SHORTCUT_LABEL = "Ctrl+Shift+M";
+var BRIDGE_REQUEST_TIMEOUT_MS = 5000;
 var windows = new WeakMap();
 var readerDocuments = new Map();
 var lastReaderSelection = null;
 var translationCaptureTimer = null;
+var heartbeatTimer = null;
+var preferencesPaneID = null;
 
-Runtime.startup = async function ({ id }) {
+Runtime.startup = async function ({ id, version, rootURI }) {
   PLUGIN_ID = id;
+  PLUGIN_VERSION = version;
+  preferencesPaneID = await Zotero.PreferencePanes.register({
+    pluginID: PLUGIN_ID,
+    src: `${rootURI}chrome/content/preferences.xhtml`,
+    scripts: [`${rootURI}chrome/content/preferences.js`],
+    stylesheets: [`${rootURI}chrome/content/preferences.css`],
+  });
+  Zotero.LiteratureMindBridge = Runtime;
   for (const window of Zotero.getMainWindows()) {
     Runtime.addToWindow(window);
   }
@@ -33,6 +45,7 @@ Runtime.startup = async function ({ id }) {
     renderTextSelectionPopup,
     PLUGIN_ID,
   );
+  startHeartbeat();
 };
 
 Runtime.shutdown = function () {
@@ -40,6 +53,7 @@ Runtime.shutdown = function () {
     Runtime.removeFromWindow(window);
   }
   stopTranslationCapture();
+  stopHeartbeat();
   for (const [document, listeners] of readerDocuments) {
     document.removeEventListener("keydown", listeners.onKeyDown, true);
     document.removeEventListener("input", listeners.onInput, true);
@@ -50,6 +64,9 @@ Runtime.shutdown = function () {
     "renderTextSelectionPopup",
     renderTextSelectionPopup,
   );
+  if (Zotero.LiteratureMindBridge === Runtime) {
+    delete Zotero.LiteratureMindBridge;
+  }
 };
 
 Runtime.addToWindow = function (window) {
@@ -70,8 +87,8 @@ Runtime.addToWindow = function (window) {
     item.addEventListener("command", () => void sendSelectedItem(window));
     const tokenItem = createXULElement(document, "menuitem");
     tokenItem.id = TOKEN_ITEM_MENU_ID;
-    tokenItem.setAttribute("label", "重设 LiteratureMind 连接令牌…");
-    tokenItem.addEventListener("command", () => void resetConnectionToken(window));
+    tokenItem.setAttribute("label", "LiteratureMind 插件设置…");
+    tokenItem.addEventListener("command", () => openPluginPreferences(window));
     const onPopupShowing = () => {
       item.disabled = !getSelectedRegularItem(window);
     };
@@ -111,7 +128,7 @@ Runtime.addToWindow = function (window) {
     const toolsTokenItem = createXULElement(document, "menuitem");
     toolsTokenItem.id = TOOLS_TOKEN_MENU_ID;
     toolsTokenItem.setAttribute("label", "LiteratureMind 连接设置…");
-    toolsTokenItem.addEventListener("command", () => void resetConnectionToken(window));
+    toolsTokenItem.addEventListener("command", () => openPluginPreferences(window));
     const onToolsPopupShowing = () => {
       toolsSelectionItem.disabled = !lastReaderSelection;
       toolsSelectionItem.setAttribute(
@@ -177,7 +194,7 @@ function getSelectedRegularItem(window) {
 }
 
 function getReaderRegularItem(reader) {
-  const attachment = Zotero.Items.get(reader.itemID);
+  const attachment = Zotero.Items?.get?.(reader.itemID);
   if (!attachment) return null;
   if (attachment.isRegularItem?.()) return attachment;
   if (!attachment.parentID) return null;
@@ -239,6 +256,7 @@ function handleSelectionShortcut(event, window) {
 
 function rememberReaderSelection(reader, doc, annotation) {
   stopTranslationCapture();
+  const attachment = Zotero.Items?.get?.(reader.itemID);
   lastReaderSelection = {
     reader,
     doc,
@@ -247,6 +265,8 @@ function rememberReaderSelection(reader, doc, annotation) {
       text: String(annotation?.text ?? ""),
       comment: String(annotation?.comment ?? ""),
       pageLabel: String(annotation?.pageLabel ?? ""),
+      pageIndex: annotationPageIndex(annotation),
+      attachmentKey: String(attachment?.key ?? ""),
       key: String(annotation?.key ?? ""),
     },
   };
@@ -262,6 +282,19 @@ function rememberReaderSelection(reader, doc, annotation) {
   doc.addEventListener("keydown", onKeyDown, true);
   doc.addEventListener("input", onInput, true);
   readerDocuments.set(doc, { onKeyDown, onInput });
+}
+
+function annotationPageIndex(annotation) {
+  let position = annotation?.position;
+  if (typeof position === "string") {
+    try {
+      position = JSON.parse(position);
+    } catch {
+      position = null;
+    }
+  }
+  const pageIndex = position?.pageIndex ?? annotation?.pageIndex;
+  return Number.isInteger(pageIndex) && pageIndex >= 0 ? pageIndex : null;
 }
 
 function readTranslationFromDocument(doc, original) {
@@ -566,34 +599,30 @@ function promptForToken(window, message) {
   return token;
 }
 
-function getToken(window) {
-  const token = String(Zotero.Prefs.get(TOKEN_PREF, true) || "").trim();
-  return token || promptForToken(window);
+function storedToken() {
+  return String(Zotero.Prefs.get(TOKEN_PREF, true) || "").trim();
 }
 
-async function resetConnectionToken(window) {
+async function bridgeFetch(path, options) {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const scheduler = Zotero.getMainWindow?.() || Runtime;
+  const timeout = controller && typeof scheduler?.setTimeout === "function"
+    ? scheduler.setTimeout(() => controller.abort(), BRIDGE_REQUEST_TIMEOUT_MS)
+    : null;
   try {
-    const token = promptForToken(
-      window,
-      "请粘贴新的 LiteratureMind 连接令牌。保存前会立即验证：",
-    );
-    if (!token) return;
-    await request(window, "/v1/targets", {
-      method: "GET",
-      retryInvalidToken: false,
+    return await fetch(`${BRIDGE_URL}${path}`, {
+      ...options,
+      ...(controller ? { signal: controller.signal } : {}),
     });
-    notify("LiteratureMind 连接已更新", "新令牌验证成功");
-  } catch (error) {
-    showError(window, error);
+  } finally {
+    if (timeout !== null) scheduler?.clearTimeout?.(timeout);
   }
 }
 
-async function request(window, path, { method, body, retryInvalidToken = true }) {
-  const token = getToken(window);
-  if (!token) throw new Error("已取消连接");
+async function requestWithToken(path, { method, body, token }) {
   let response;
   try {
-    response = await fetch(`${BRIDGE_URL}${path}`, {
+    response = await bridgeFetch(path, {
       method,
       headers: {
         Authorization: `Bearer ${token}`,
@@ -608,29 +637,149 @@ async function request(window, path, { method, body, retryInvalidToken = true })
   try {
     payload = await response.json();
   } catch {
-    // The bridge always returns JSON; keep a readable fallback for broken responses.
+    // Keep a readable fallback when a local response is incomplete.
   }
+  return { response, payload };
+}
+
+async function pairWithApplication() {
+  let response;
+  try {
+    response = await bridgeFetch("/v1/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client: "LiteratureMind Zotero Bridge", version: PLUGIN_VERSION }),
+    });
+  } catch {
+    throw new Error("无法连接 LiteratureMind，请确认应用已打开");
+  }
+  let payload = {};
+  try {
+    payload = await response.json();
+  } catch {
+    // Pairing errors are normalized below.
+  }
+  if (!response.ok) {
+    throw new Error(payload.error || "请先在 LiteratureMind 设置中点击“开始配对”");
+  }
+  const token = String(payload.token || "").trim();
+  if (!token) throw new Error("LiteratureMind 没有返回有效连接凭据");
+  Zotero.Prefs.set(TOKEN_PREF, token, true);
+  await heartbeatTick();
+  return token;
+}
+
+async function ensureToken() {
+  return storedToken() || pairWithApplication();
+}
+
+function openPluginPreferences(window) {
+  try {
+    if (typeof Zotero.openPreferences === "function") {
+      Zotero.openPreferences(preferencesPaneID);
+      return;
+    }
+  } catch (error) {
+    Zotero.debug(`[LiteratureMind] 无法直接打开插件设置：${error}`);
+  }
+  Services.prompt.alert(
+    window,
+    "LiteratureMind 插件设置",
+    "请打开 Zotero 设置，并选择 LiteratureMind。",
+  );
+}
+
+async function request(window, path, { method, body, retryInvalidToken = true }) {
+  const token = await ensureToken();
+  const { response, payload } = await requestWithToken(path, { method, body, token });
   if (!response.ok) {
     if (response.status === 401) {
       Zotero.Prefs.clear(TOKEN_PREF, true);
       if (retryInvalidToken) {
-        const replacement = promptForToken(
-          window,
-          "当前连接令牌无效。请从 LiteratureMind 设置页复制并粘贴新令牌：",
-        );
-        if (replacement) {
-          return request(window, path, {
-            method,
-            body,
-            retryInvalidToken: false,
-          });
-        }
+        await pairWithApplication();
+        return request(window, path, {
+          method,
+          body,
+          retryInvalidToken: false,
+        });
       }
     }
     throw new Error(payload.error || `LiteratureMind 返回 HTTP ${response.status}`);
   }
   return payload;
 }
+
+async function heartbeatTick() {
+  const token = storedToken();
+  if (!token) return false;
+  try {
+    const { response } = await requestWithToken("/v1/session", { method: "GET", token });
+    if (response.status === 401) Zotero.Prefs.clear(TOKEN_PREF, true);
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+function startHeartbeat() {
+  stopHeartbeat();
+  void heartbeatTick();
+  const scheduler = Zotero.getMainWindow?.() || Runtime;
+  if (typeof scheduler?.setInterval === "function") {
+    heartbeatTimer = scheduler.setInterval(() => void heartbeatTick(), 15000);
+  }
+}
+
+function stopHeartbeat() {
+  if (heartbeatTimer === null) return;
+  const scheduler = Zotero.getMainWindow?.() || Runtime;
+  scheduler?.clearInterval?.(heartbeatTimer);
+  heartbeatTimer = null;
+}
+
+Runtime.getPreferencesState = async function () {
+  const connected = await heartbeatTick();
+  return {
+    version: PLUGIN_VERSION,
+    connected,
+    hasToken: Boolean(storedToken()),
+    selectionActionMode: getSelectionActionMode(),
+    selectionContentMode: getSelectionContentMode(),
+    shortcut: SELECTION_SHORTCUT_LABEL,
+  };
+};
+
+Runtime.pairAutomatically = async function () {
+  await pairWithApplication();
+  startHeartbeat();
+  return Runtime.getPreferencesState();
+};
+
+Runtime.saveManualToken = async function (token) {
+  const normalized = String(token || "").trim();
+  if (!normalized) throw new Error("连接令牌不能为空");
+  const { response, payload } = await requestWithToken("/v1/session", {
+    method: "GET",
+    token: normalized,
+  });
+  if (!response.ok) throw new Error(payload.error || "连接令牌无效");
+  Zotero.Prefs.set(TOKEN_PREF, normalized, true);
+  startHeartbeat();
+  return Runtime.getPreferencesState();
+};
+
+Runtime.disconnect = function () {
+  Zotero.Prefs.clear(TOKEN_PREF, true);
+};
+
+Runtime.updatePreference = function (key, value) {
+  if (key === "selectionActionMode" && ["compatible", "popup"].includes(value)) {
+    Zotero.Prefs.set(SELECTION_ACTION_MODE_PREF, value, true);
+  }
+  if (key === "selectionContentMode" && ["original", "translation", "bilingual"].includes(value)) {
+    Zotero.Prefs.set(SELECTION_CONTENT_MODE_PREF, value, true);
+  }
+};
 
 function notify(headline, description) {
   try {
@@ -647,5 +796,24 @@ function notify(headline, description) {
 function showError(window, error) {
   const message = error instanceof Error ? error.message : String(error);
   Zotero.debug(`[LiteratureMind] ${message}`);
-  Services.prompt.alert(window, "LiteratureMind 插件", message);
+  try {
+    const AlertNotification = Components.Constructor(
+      "@mozilla.org/alert-notification;1",
+      "nsIAlertNotification",
+      "initWithObject",
+    );
+    const alert = new AlertNotification({
+      name: "literaturemind-send-error",
+      imageURL: "",
+      title: "LiteratureMind 发送失败",
+      text: message,
+      silent: false,
+    });
+    const alertsService = Cc["@mozilla.org/alerts-service;1"].getService(
+      Ci.nsIAlertsService,
+    );
+    alertsService.showAlert(alert, null);
+  } catch {
+    notify("LiteratureMind 发送失败", message);
+  }
 }

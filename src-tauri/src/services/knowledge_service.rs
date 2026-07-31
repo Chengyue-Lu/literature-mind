@@ -122,6 +122,7 @@ pub fn create_knowledge_entry(
             entry_type: &input.entry_type,
             title: input.title.trim(),
             content_md: input.content_md.trim(),
+            source: input.source.as_ref(),
             sort_order,
             now: &now,
         },

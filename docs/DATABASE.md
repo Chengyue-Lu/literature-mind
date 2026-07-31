@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-Phase 1 已冻结并实现 migration 0001；Phase 6 新增 migration 0002；Phase 7 新增 migration 0003；0.2.0–0.7.0 依次新增 migration 0004–0008；0.8.0 的 migration 0009 加入笔记类型和正文引用索引；0.9.0 的 migration 0010 加入空间研究板；0.10.1 的 migration 0011 加入独立笔记分栏和项目文献标签；0.12.0 的 migration 0012 加入研究板多源引用、跟随来源和冻结快照。当前 schema version 为 12。正式数据库由 Rust/rusqlite 独占连接，只在用户选择的科研目录创建。启动连接执行：
+Phase 1 已冻结并实现 migration 0001；Phase 6 新增 migration 0002；Phase 7 新增 migration 0003；0.2.0–0.7.0 依次新增 migration 0004–0008；0.8.0 的 migration 0009 加入笔记类型和正文引用索引；0.9.0 的 migration 0010 加入空间研究板；0.10.1 的 migration 0011 加入独立笔记分栏和项目文献标签；0.12.0 的 migration 0012 加入研究板多源引用、跟随来源和冻结快照；0.13.0 的 migration 0013 为关键条目加入 Zotero PDF 来源、附件 Key、页码和批注 Key。当前 schema version 为 13。正式数据库由 Rust/rusqlite 独占连接，只在用户选择的科研目录创建。启动连接执行：
 
 ```sql
 PRAGMA foreign_keys = ON;
@@ -37,4 +37,4 @@ LiteratureMind/
 
 每天第一次初始化写入创建自动备份，自动备份最多保留 10 个；手动备份不自动删除。所有数据库备份都通过 SQLite Backup API 创建，并执行 `PRAGMA integrity_check`。恢复只接受备份列表中的精确文件名，先校验 schema 与完整性，再创建 `pre-restore-*` 安全副本、恢复、复验并重开运行时数据库。
 
-SQLite 备份覆盖研究板结构、内容引用和图片元数据，但不会复制 `assets/original/` 中的图片原件；需要完整迁移或灾备时应复制整个 `LiteratureMind/` 数据目录。0.12.0 的项目 JSON/Markdown 导出包含研究板、来源/快照状态和图片资产元数据，但仍不复制图片原件。
+SQLite 备份覆盖研究板结构、内容引用、Zotero 划线来源和图片元数据，但不会复制 `assets/original/` 中的图片原件；需要完整迁移或灾备时应复制整个 `LiteratureMind/` 数据目录。项目 JSON/Markdown 导出包含研究板、来源/快照状态和图片资产元数据，但仍不复制图片原件。

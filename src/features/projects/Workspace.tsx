@@ -40,7 +40,9 @@ import {
   getAppPreferences,
   getPluginBridgeInfo,
   listBackups,
+  cancelPluginPairing,
   regeneratePluginBridgeToken,
+  startPluginPairing,
   updateAppPreferences,
 } from "../settings/appApi";
 import { workspaceApi } from "./workspaceApi";
@@ -138,6 +140,7 @@ export function Workspace({
   const [selection, setSelection] = useState<Selection | null>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<"main" | "plugin" | "backup">("main");
   const [searchOpen, setSearchOpen] = useState(false);
   const [selectedCollection, setSelectedCollection] = useState<ZoteroCollectionItem | null>(null);
   const [collections, setCollections] = useState<ZoteroCollectionItem[]>([]);
@@ -471,6 +474,7 @@ export function Workspace({
     let disposed = false;
     let unlisten: UnlistenFn | undefined;
     void listen<PluginCaptureEvent>("plugin-capture-completed", (event) => {
+      void getPluginBridgeInfo().then(setPluginBridgeInfo).catch(() => {});
       void reloadWorkspaceData()
         .then(() => setOperationMessage(`已接收“${event.payload.paperTitle}”，界面已更新。`))
         .catch((reason: unknown) => setError(String(reason)));
@@ -587,11 +591,26 @@ export function Workspace({
   }, [zoteroConnected]);
 
   useEffect(() => {
-    if (settingsOpen) {
+    if (!workspaceReady) return;
+    let disposed = false;
+    const refreshBridgeStatus = () => {
+      void getPluginBridgeInfo()
+        .then((info) => { if (!disposed) setPluginBridgeInfo(info); })
+        .catch((reason) => { if (!disposed) setError(String(reason)); });
+    };
+    refreshBridgeStatus();
+    const timer = window.setInterval(refreshBridgeStatus, 5000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [workspaceReady]);
+
+  useEffect(() => {
+    if (settingsOpen && settingsSection === "backup") {
       void listBackups().then(setBackups).catch((reason) => setError(String(reason)));
-      void getPluginBridgeInfo().then(setPluginBridgeInfo).catch((reason) => setError(String(reason)));
     }
-  }, [settingsOpen, backupMessage]);
+  }, [settingsOpen, settingsSection, backupMessage]);
 
   useEffect(() => {
     if (!zoteroConnected || !currentProjectId || backgroundCheckedProjects.current.has(currentProjectId)) return;
@@ -962,6 +981,33 @@ export function Workspace({
     setOperationMessage("Zotero 插件连接令牌已复制");
   };
 
+  const beginPluginPairing = async () => {
+    try {
+      setBusy(true);
+      setError("");
+      const info = await startPluginPairing();
+      setPluginBridgeInfo(info);
+      setOperationMessage("配对已开启 2 分钟。现在到 Zotero 设置 → LiteratureMind 点击“自动连接”。");
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stopPluginPairing = async () => {
+    try {
+      setBusy(true);
+      const info = await cancelPluginPairing();
+      setPluginBridgeInfo(info);
+      setOperationMessage("已停止插件配对");
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const regenerateBridgeToken = async () => {
     if (!window.confirm("重新生成后，Zotero 中保存的旧令牌会立即失效。确定继续吗？")) return;
     try {
@@ -1102,19 +1148,24 @@ export function Workspace({
         <div className="topbar-spacer" />
         <span className="autosave-state">已自动保存</span>
         <button
-          className={zoteroConnected ? "connection-pill is-connected topbar-connection" : "connection-pill topbar-connection"}
+          className={zoteroConnected && pluginBridgeInfo?.connected ? "connection-pill is-connected topbar-connection" : "connection-pill topbar-connection"}
           type="button"
-          title={zoteroMessage}
-          onClick={() => void onRefreshZotero()}
+          title={`${zoteroMessage}；点击重新检测 Zotero 与插件连接`}
+          onClick={() => void Promise.all([
+            onRefreshZotero(),
+            getPluginBridgeInfo().then(setPluginBridgeInfo),
+          ]).catch((reason) => setError(String(reason)))}
         >
           <span />
           {zoteroConnected ? "Zotero 已连接" : "Zotero 未连接"}
+          {` · 插件${pluginBridgeInfo?.connected ? "已连接" : "未连接"}`}
         </button>
         <button
           className="secondary topbar-settings"
           type="button"
           onClick={() => {
             setSettingsOpen((current) => !current);
+            setSettingsSection("main");
             setSelection(null);
             if (inspectorCollapsed) void persistPreferences({ inspectorCollapsed: false });
           }}
@@ -1537,92 +1588,104 @@ export function Workspace({
           <button className="inspector-collapse-button" type="button" title="折叠右侧栏" aria-label="折叠右侧栏" onClick={() => void persistPreferences({ inspectorCollapsed: true })}>›</button>
           {settingsOpen ? (
             <div className="inspector-content">
-              <span className="eyebrow">Settings</span>
-              <h2>本地数据</h2>
-              <dl>
-                <dt>数据目录</dt>
-                <dd>{appStatus.dataRoot}</dd>
-                <dt>数据库</dt>
-                <dd>Schema v{appStatus.schemaVersion} · {appStatus.databaseStatus}</dd>
-                <dt>实例</dt>
-                <dd>{appStatus.instanceUuid}</dd>
-              </dl>
-              <h3>界面状态</h3>
-              <label className="inspector-field">
-                <span>全局字号</span>
-                <select value={fontScale} onChange={(event) => void persistPreferences({ fontScale: event.target.value as AppPreferences["fontScale"] })}>
-                  <option value="90">90% · 较小</option>
-                  <option value="100">100% · 默认</option>
-                  <option value="110">110% · 放大</option>
-                  <option value="120">120% · 大字</option>
-                </select>
-              </label>
-              <label className="inspector-field">
-                <span>信息密度</span>
-                <select value={uiDensity} onChange={(event) => void persistPreferences({ uiDensity: event.target.value as AppPreferences["uiDensity"] })}>
-                  <option value="compact">紧凑</option>
-                  <option value="balanced">均衡</option>
-                  <option value="comfortable">舒展</option>
-                </select>
-              </label>
-              <label className="settings-toggle">
-                <span>
-                  <strong>恢复上次工作区</strong>
-                  <small>默认记住最后层级，以及各层的缩放和视野位置。</small>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={rememberWorkspace}
-                  onChange={(event) => {
-                    void persistPreferences({ rememberWorkspace: event.target.checked });
-                  }}
-                />
-              </label>
-              <button className="secondary full-width" type="button" disabled={busy} onClick={() => void resetWorkspaceUiState()}>
-                重置层级与视野位置
-              </button>
-              <h3>Zotero 插件</h3>
-              <div className="plugin-bridge-card">
-                <div>
-                  <span>本机接收地址</span>
-                  <code>{pluginBridgeInfo ? `${pluginBridgeInfo.host}:${pluginBridgeInfo.port}` : "读取中…"}</code>
-                </div>
-                <div>
-                  <span>连接令牌</span>
-                  <code>{pluginBridgeInfo ? `${pluginBridgeInfo.token.slice(0, 8)}••••••••${pluginBridgeInfo.token.slice(-6)}` : "读取中…"}</code>
-                </div>
-                <div className="button-row">
-                  <button type="button" disabled={!pluginBridgeInfo} onClick={() => void copyPluginBridgeToken()}>复制令牌</button>
-                  <button className="secondary" type="button" disabled={busy || !pluginBridgeInfo} onClick={() => void regenerateBridgeToken()}>重新生成</button>
-                </div>
+              <div className="settings-heading-row">
+                {settingsSection !== "main" ? <button className="secondary" type="button" onClick={() => setSettingsSection("main")}>← 设置</button> : <span className="eyebrow">Settings</span>}
+                <h2>{{ main: "设置", plugin: "插件连接", backup: "备份与恢复" }[settingsSection]}</h2>
               </div>
-              <button type="button" disabled={busy} onClick={() => void onManualBackup()}>
-                创建手动备份
-              </button>
-              {backupMessage ? <div className="notice is-success">{backupMessage}</div> : null}
-              {operationMessage ? <div className="notice is-success">{operationMessage}</div> : null}
-              <h3>项目导出</h3>
-              <div className="button-row">
-                <button type="button" disabled={busy || !currentProjectId} onClick={() => void exportCurrentProject("json")}>导出 JSON</button>
-                <button className="secondary" type="button" disabled={busy || !currentProjectId} onClick={() => void exportCurrentProject("md")}>导出 Markdown</button>
-              </div>
-              <h3>恢复备份</h3>
-              <p className="muted">恢复前会自动保存当前数据库，且需要两次确认。</p>
-              <div className="backup-list">
-                {backups.map((backup) => (
-                  <article key={`${backup.kind}-${backup.name}`}>
-                    <div>
-                      <strong>{backup.name}</strong>
-                      <small>{backup.kind} · {(backup.sizeBytes / 1024).toFixed(1)} KB</small>
+              {settingsSection === "main" ? (
+                <>
+                  <div className="settings-connection-summary">
+                    <button type="button" onClick={() => void onRefreshZotero()}>
+                      <span className={`connection-dot${zoteroConnected ? " is-connected" : ""}`} />
+                      <strong>Zotero</strong>
+                      <small>{zoteroConnected ? "已连接" : "未连接"}</small>
+                    </button>
+                    <button type="button" onClick={() => setSettingsSection("plugin")}>
+                      <span className={`connection-dot${pluginBridgeInfo?.connected ? " is-connected" : ""}`} />
+                      <strong>插件</strong>
+                      <small>{pluginBridgeInfo?.connected ? "已连接" : "未连接"}</small>
+                    </button>
+                  </div>
+                  <button className="settings-entry-button" type="button" onClick={() => setSettingsSection("backup")}>
+                    <span><strong>备份与恢复</strong><small>创建备份或从已有存档恢复</small></span><span>›</span>
+                  </button>
+                  <h3>界面</h3>
+                  <label className="inspector-field">
+                    <span>全局字号</span>
+                    <select value={fontScale} onChange={(event) => void persistPreferences({ fontScale: event.target.value as AppPreferences["fontScale"] })}>
+                      <option value="90">90% · 较小</option>
+                      <option value="100">100% · 默认</option>
+                      <option value="110">110% · 放大</option>
+                      <option value="120">120% · 大字</option>
+                    </select>
+                  </label>
+                  <label className="inspector-field">
+                    <span>信息密度</span>
+                    <select value={uiDensity} onChange={(event) => void persistPreferences({ uiDensity: event.target.value as AppPreferences["uiDensity"] })}>
+                      <option value="compact">紧凑</option>
+                      <option value="balanced">均衡</option>
+                      <option value="comfortable">舒展</option>
+                    </select>
+                  </label>
+                  <label className="settings-toggle">
+                    <span><strong>恢复上次工作区</strong><small>记住最后层级、缩放与视野位置。</small></span>
+                    <input type="checkbox" checked={rememberWorkspace} onChange={(event) => void persistPreferences({ rememberWorkspace: event.target.checked })} />
+                  </label>
+                  <button className="secondary full-width" type="button" disabled={busy} onClick={() => void resetWorkspaceUiState()}>重置层级与视野位置</button>
+                  <h3>当前项目导出</h3>
+                  <div className="button-row">
+                    <button type="button" disabled={busy || !currentProjectId} onClick={() => void exportCurrentProject("json")}>导出 JSON</button>
+                    <button className="secondary" type="button" disabled={busy || !currentProjectId} onClick={() => void exportCurrentProject("md")}>导出 Markdown</button>
+                  </div>
+                  <details className="settings-advanced">
+                    <summary>本地数据与诊断</summary>
+                    <dl><dt>数据目录</dt><dd>{appStatus.dataRoot}</dd><dt>数据库</dt><dd>Schema v{appStatus.schemaVersion} · {appStatus.databaseStatus}</dd></dl>
+                    <button className="secondary full-width" type="button" onClick={onOpenProbe}>打开只读 Zotero 技术探针</button>
+                  </details>
+                </>
+              ) : null}
+              {settingsSection === "plugin" ? (
+                <>
+                  <div className={`plugin-status-card${pluginBridgeInfo?.connected ? " is-connected" : ""}`}>
+                    <span className={`connection-dot${pluginBridgeInfo?.connected ? " is-connected" : ""}`} />
+                    <div><strong>{pluginBridgeInfo?.connected ? "Zotero 插件已连接" : "尚未检测到插件连接"}</strong><small>{pluginBridgeInfo?.lastSeenAt ? `最近通信 ${new Date(pluginBridgeInfo.lastSeenAt).toLocaleTimeString()}` : ""}</small></div>
+                  </div>
+                  <p className="muted">开启配对后，到 Zotero 设置 → LiteratureMind 点击“自动连接”。无需复制令牌。</p>
+                  <div className="button-row">
+                    {pluginBridgeInfo?.pairingActive ? <button type="button" disabled={busy} onClick={() => void stopPluginPairing()}>停止配对</button> : <button type="button" disabled={busy} onClick={() => void beginPluginPairing()}>开始配对</button>}
+                    <button className="secondary" type="button" onClick={() => void getPluginBridgeInfo().then(setPluginBridgeInfo).catch((reason) => setError(String(reason)))}>重新检测</button>
+                  </div>
+                  {pluginBridgeInfo?.pairingActive ? <div className="notice is-success">正在等待 Zotero 插件，配对窗口将在 2 分钟后关闭。</div> : null}
+                  <details className="settings-advanced">
+                    <summary>高级与故障排查</summary>
+                    <div className="plugin-bridge-card">
+                      <div><span>本机接收地址</span><code>{pluginBridgeInfo ? `${pluginBridgeInfo.host}:${pluginBridgeInfo.port}` : "读取中…"}</code></div>
+                      <div><span>连接令牌</span><code>{pluginBridgeInfo ? `${pluginBridgeInfo.token.slice(0, 8)}••••••••${pluginBridgeInfo.token.slice(-6)}` : "读取中…"}</code></div>
+                      <div className="button-row">
+                        <button type="button" disabled={!pluginBridgeInfo} onClick={() => void copyPluginBridgeToken()}>复制令牌</button>
+                        <button className="secondary" type="button" disabled={busy || !pluginBridgeInfo} onClick={() => void regenerateBridgeToken()}>重置令牌</button>
+                      </div>
                     </div>
-                    <button className="secondary" type="button" disabled={busy} onClick={() => void restoreSelectedBackup(backup)}>恢复</button>
-                  </article>
-                ))}
-                {!backups.length ? <span className="muted">暂无可恢复备份</span> : null}
-              </div>
-              <button className="secondary full-width" type="button" onClick={onOpenProbe}>
-                打开只读 Zotero 技术探针
-              </button>
+                  </details>
+                </>
+              ) : null}
+              {settingsSection === "backup" ? (
+                <>
+                  <button type="button" disabled={busy} onClick={() => void onManualBackup()}>创建手动备份</button>
+                  {backupMessage ? <div className="notice is-success">{backupMessage}</div> : null}
+                  <p className="muted">恢复前会自动保存当前数据库，并要求两次确认。</p>
+                  <div className="backup-list">
+                    {backups.map((backup) => (
+                      <article key={`${backup.kind}-${backup.name}`}>
+                        <div><strong>{backup.name}</strong><small>{backup.kind} · {(backup.sizeBytes / 1024).toFixed(1)} KB</small></div>
+                        <button className="secondary" type="button" disabled={busy} onClick={() => void restoreSelectedBackup(backup)}>恢复</button>
+                      </article>
+                    ))}
+                    {!backups.length ? <span className="muted">暂无可恢复备份</span> : null}
+                  </div>
+                </>
+              ) : null}
+              {operationMessage ? <div className="notice is-success">{operationMessage}</div> : null}
             </div>
           ) : !selection ? (
             <div className="inspector-content level-overview">
@@ -1840,7 +1903,7 @@ export function Workspace({
         <span>{localSearchOpen ? "本地搜索已打开" : "搜索空闲"}</span>
         <span className="statusbar-spacer" />
         <span>数据库 {appStatus.databaseStatus}</span>
-        <span>{zoteroConnected ? "Zotero 已连接" : "Zotero 离线"}</span>
+        <span>{zoteroConnected ? "Zotero 已连接" : "Zotero 离线"} · 插件{pluginBridgeInfo?.connected ? "已连接" : "未连接"}</span>
       </footer>
 
       {editor ? (

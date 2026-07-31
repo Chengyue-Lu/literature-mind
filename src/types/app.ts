@@ -38,6 +38,10 @@ export interface PluginBridgeInfo {
   host: string;
   port: number;
   token: string;
+  pairingActive: boolean;
+  pairingExpiresAt: string | null;
+  connected: boolean;
+  lastSeenAt: string | null;
 }
 
 export interface PluginCaptureEvent {

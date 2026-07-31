@@ -1,0 +1,52 @@
+#literaturemind-preferences {
+  max-width: 760px;
+}
+
+#literaturemind-preferences groupbox {
+  margin: 0 0 18px;
+}
+
+.literaturemind-pref-status-row,
+.literaturemind-pref-actions,
+.literaturemind-pref-token-row,
+.literaturemind-pref-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.literaturemind-pref-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #8b8b8b;
+}
+
+.literaturemind-pref-status-dot.is-connected {
+  background: #2f9b59;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #2f9b59 20%, transparent);
+}
+
+.literaturemind-pref-field {
+  justify-content: space-between;
+  margin: 9px 0;
+}
+
+.literaturemind-pref-field select {
+  min-width: 280px;
+}
+
+.literaturemind-pref-muted,
+.literaturemind-pref-message {
+  color: GrayText;
+  line-height: 1.5;
+}
+
+.literaturemind-pref-message.is-error {
+  color: #b42318;
+}
+
+.literaturemind-pref-token-row input {
+  flex: 1;
+  min-width: 320px;
+}

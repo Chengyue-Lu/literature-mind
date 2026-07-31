@@ -21,6 +21,8 @@ export const libraryApi = {
     invoke<PaperAttachment[]>("list_paper_attachments", { paperId }),
   openAttachment: (attachmentId: string) =>
     invoke<void>("open_local_attachment", { attachmentId }),
+  openZoteroLocation: (attachmentKey: string, pageIndex: number | null, annotationKey: string | null) =>
+    invoke<void>("open_zotero_location", { attachmentKey, pageIndex, annotationKey }),
   removeFromProject: (projectId: string, paperId: string) =>
     invoke<void>("remove_paper_from_project", { projectId, paperId }),
   updateVisualAttributes: (

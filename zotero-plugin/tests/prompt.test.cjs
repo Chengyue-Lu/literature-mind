@@ -232,9 +232,8 @@ test("resolves an existing LiteratureMind paper before asking for a target", () 
   assert.match(source, /chooseExistingPaper\(window, paperStatus, content\)/);
 });
 
-test("clears an invalid token, prompts for a replacement, and retries once", async () => {
+test("clears an invalid token, pairs automatically, and retries once", async () => {
   let token = "wrong-token";
-  let promptCount = 0;
   let requestCount = 0;
   const runtime = loadRuntime(
     () => false,
@@ -246,19 +245,15 @@ test("clears an invalid token, prompts for a replacement, and retries once", asy
           clear: () => { token = ""; },
         },
       },
-      Services: {
-        prompt: {
-          select: () => false,
-          alert: () => {},
-          prompt: (_window, _title, _message, value) => {
-            promptCount += 1;
-            value.value = "correct-token";
-            return true;
-          },
-        },
-      },
-      fetch: async (_url, options) => {
+      fetch: async (url, options) => {
         requestCount += 1;
+        if (url.endsWith("/v1/pair")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ token: "correct-token" }),
+          };
+        }
         const authorized = options.headers.Authorization === "Bearer correct-token";
         return {
           ok: authorized,
@@ -271,7 +266,6 @@ test("clears an invalid token, prompts for a replacement, and retries once", asy
 
   const result = await runtime.request(null, "/v1/targets", { method: "GET" });
   assert.equal(JSON.stringify(result), "[]");
-  assert.equal(promptCount, 1);
-  assert.equal(requestCount, 2);
+  assert.equal(requestCount, 4);
   assert.equal(token, "correct-token");
 });

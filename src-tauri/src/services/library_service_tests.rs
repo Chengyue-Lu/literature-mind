@@ -11,7 +11,7 @@ use crate::zotero::parser::{
 
 use super::library_service::{
     enrich_search_results, import_paper, move_paper_to_modules, remove_from_project,
-    update_visual_attributes, zotero_open_pdf_url,
+    update_visual_attributes, zotero_open_pdf_location_url, zotero_open_pdf_url,
 };
 use super::workspace_service::{
     auto_arrange_graph, create_module, create_project, get_project_graph, set_node_hidden,
@@ -395,4 +395,9 @@ fn attachment_key_builds_a_zotero_reader_url() {
     );
     assert!(zotero_open_pdf_url("../paper.pdf").is_err());
     assert!(zotero_open_pdf_url("lower001").is_err());
+    assert_eq!(
+        zotero_open_pdf_location_url("PDF00001", Some(11), Some("ANN00001"))
+            .expect("source location should build"),
+        "zotero://open-pdf/library/items/PDF00001?page=12&annotation=ANN00001"
+    );
 }

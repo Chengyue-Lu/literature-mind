@@ -10,7 +10,7 @@ beforeEach(() => window.localStorage.clear());
 test("paper focus lays out conclusions and linked notes while keeping empty sections", () => {
   const entry: KnowledgeEntry = {
     id: "entry-1", paperId: "paper-1", entryType: "conclusion", title: "主要结论",
-    contentMd: "实验结果显著。", sortOrder: 0, isPromoted: true,
+    contentMd: "实验结果显著。", sortOrder: 0, isPromoted: true, source: null,
     createdAt: "2026-07-18T00:00:00Z", updatedAt: "2026-07-18T00:00:00Z",
   };
   const linked: StandaloneNote = {
@@ -43,11 +43,11 @@ test("paper focus lays out conclusions and linked notes while keeping empty sect
 
 test("research content mode becomes a dedicated conclusion, entry, and paper-note board", async () => {
   const conclusion: KnowledgeEntry = {
-    id: "entry-conclusion", paperId: "paper-1", entryType: "conclusion", title: "主要结论", contentMd: "实验结果显著。", sortOrder: 0, isPromoted: true,
+    id: "entry-conclusion", paperId: "paper-1", entryType: "conclusion", title: "主要结论", contentMd: "实验结果显著。", sortOrder: 0, isPromoted: true, source: null,
     createdAt: "2026-07-18T00:00:00Z", updatedAt: "2026-07-18T00:00:00Z",
   };
   const method: KnowledgeEntry = {
-    id: "entry-method", paperId: "paper-1", entryType: "method", title: "实验方法", contentMd: "采用对照实验。", sortOrder: 1, isPromoted: false,
+    id: "entry-method", paperId: "paper-1", entryType: "method", title: "实验方法", contentMd: "采用对照实验。", sortOrder: 1, isPromoted: false, source: null,
     createdAt: "2026-07-18T00:00:00Z", updatedAt: "2026-07-18T00:00:00Z",
   };
   const note: Note = {

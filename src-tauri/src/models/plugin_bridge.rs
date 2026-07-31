@@ -6,6 +6,16 @@ pub struct PluginBridgeInfo {
     pub host: String,
     pub port: u16,
     pub token: String,
+    pub pairing_active: bool,
+    pub pairing_expires_at: Option<String>,
+    pub connected: bool,
+    pub last_seen_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginPairingResult {
+    pub token: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,6 +52,8 @@ pub struct PluginExcerptInput {
     pub text: String,
     pub comment: Option<String>,
     pub page_label: Option<String>,
+    pub page_index: Option<i64>,
+    pub attachment_key: Option<String>,
     pub annotation_key: Option<String>,
     pub entry_type: String,
 }

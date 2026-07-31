@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::error::AppError;
 
-pub const LATEST_SCHEMA_VERSION: u32 = 12;
+pub const LATEST_SCHEMA_VERSION: u32 = 13;
 const MIGRATIONS: &[(u32, &str, &str)] = &[
     (
         1,
@@ -70,6 +70,11 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
         12,
         "research_board_sources",
         include_str!("../../migrations/0012_research_board_sources.sql"),
+    ),
+    (
+        13,
+        "knowledge_entry_sources",
+        include_str!("../../migrations/0013_knowledge_entry_sources.sql"),
     ),
 ];
 

@@ -1,6 +1,6 @@
 [package]
 name = "literature-mind"
-version = "0.12.0"
+version = "0.13.1"
 description = "Local-first literature knowledge graph for Windows"
 edition = "2021"
 rust-version = "1.85"
@@ -25,3 +25,6 @@ tauri-plugin-single-instance = "2.4.1"
 thiserror = "2.0"
 tokio = { version = "=1.50.0", features = ["io-util", "macros", "net", "rt-multi-thread"] }
 uuid = { version = "1.23.0", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61.3", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

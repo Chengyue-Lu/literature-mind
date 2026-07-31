@@ -4,13 +4,13 @@
 
 ## 当前自动化基线
 
-0.12.0 当前基线：
+0.13.1 当前基线：
 
 - TypeScript 严格检查和 Vite 生产构建通过。
 - 13 个前端测试文件、36 项测试通过。
-- 67 项 Rust 测试通过。
-- Zotero 插件 20 项逻辑、运行时接口与清单测试、脚本语法检查和 XPI 构建通过。
-- 当前 schema version 为 12。
+- 68 项 Rust 测试通过。
+- Zotero 插件 22 项逻辑、运行时接口与清单测试、脚本语法检查和 XPI 构建通过。
+- 当前 schema version 为 13。
 - Windows release EXE 已使用既有真实数据根复核启动、schema 升级、项目往返切换、论文工作台与研究板入口；复核未写入测试数据。
 
 ## 日常验证
@@ -28,6 +28,7 @@ node --test zotero-plugin/tests/core.test.cjs zotero-plugin/tests/manifest.test.
 node --check zotero-plugin/bootstrap.js
 node --check zotero-plugin/core.js
 node --check zotero-plugin/literature-mind.js
+node --check zotero-plugin/chrome/content/preferences.js
 powershell -ExecutionPolicy Bypass -File zotero-plugin/build.ps1
 ```
 
@@ -42,7 +43,7 @@ powershell -ExecutionPolicy Bypass -File zotero-plugin/build.ps1
 - 研究板模板、多源引用、来源跟随/冻结/失效诊断、板内连接、位置/尺寸/视口、文字与图片粘贴、图片拖入/Blob 显示、键盘删除边界和项目导出。
 - 工作区导航、图谱投影、证据拖动、论文工作台、最近编辑文献和大列表渐进渲染。
 - 1000 节点/2000 边图谱与 5000 文献/20000 知识文档搜索预算。
-- Zotero 插件桥接的回环绑定、令牌鉴权、目标读取、属性保留和载荷规范化。
+- Zotero 插件桥接的回环绑定、单次限时配对、令牌鉴权、心跳、目标读取、属性保留、来源定位和载荷规范化。
 
 ## 原生窗口复核
 
@@ -59,8 +60,8 @@ powershell -ExecutionPolicy Bypass -File zotero-plugin/build.ps1
 ```powershell
 pnpm tauri build
 Get-FileHash src-tauri/target/release/literature-mind.exe -Algorithm SHA256
-Get-FileHash src-tauri/target/release/bundle/nsis/LiteratureMind_0.12.0_x64-setup.exe -Algorithm SHA256
-Get-FileHash zotero-plugin/dist/LiteratureMind-Zotero-0.1.9.xpi -Algorithm SHA256
+Get-FileHash src-tauri/target/release/bundle/nsis/LiteratureMind_0.13.1_x64-setup.exe -Algorithm SHA256
+Get-FileHash zotero-plugin/dist/LiteratureMind-Zotero-0.2.3.xpi -Algorithm SHA256
 ```
 
 发布前还需确认：

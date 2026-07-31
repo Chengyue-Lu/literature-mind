@@ -79,7 +79,7 @@ test("normalizes optional excerpt metadata", () => {
     plain(core.buildExcerptPayload(
       "ABCD1234",
       { projectId: "project-1", moduleId: null },
-      { text: "  evidence  ", pageLabel: "12", comment: "" },
+      { text: "  evidence  ", pageLabel: "12", pageIndex: 11, attachmentKey: "PDF00001", comment: "" },
       "reference_idea",
     )),
     {
@@ -89,6 +89,8 @@ test("normalizes optional excerpt metadata", () => {
       text: "evidence",
       comment: null,
       pageLabel: "12",
+      pageIndex: 11,
+      attachmentKey: "PDF00001",
       annotationKey: null,
       entryType: "reference_idea",
     },
@@ -110,6 +112,8 @@ test("builds a targetless excerpt payload for a paper already in LiteratureMind"
       text: "existing paper excerpt",
       comment: null,
       pageLabel: null,
+      pageIndex: null,
+      attachmentKey: null,
       annotationKey: "ANNOT001",
       entryType: "conclusion",
     },

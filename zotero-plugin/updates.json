@@ -3,11 +3,12 @@
     "literaturemind-bridge@literaturemind.local": {
       "updates": [
         {
-          "version": "0.1.9",
-          "update_link": "https://github.com/Chengyue-Lu/literature-mind/releases/download/v0.12.0/LiteratureMind-Zotero-0.1.9.xpi",
+          "version": "0.2.3",
+          "update_link": "https://github.com/Chengyue-Lu/literature-mind/releases/download/v0.13.1/LiteratureMind-Zotero-0.2.3.xpi",
+          "update_hash": "sha256:a4b045e8194862cb1a478cfc29ad3508e52c07703c6e122a167e629cf85faf3b",
           "applications": {
             "zotero": {
-              "strict_min_version": "7.0",
+              "strict_min_version": "9.0",
               "strict_max_version": "9.0.*"
             }
           }

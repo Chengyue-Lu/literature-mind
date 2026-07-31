@@ -1,4 +1,4 @@
-# LiteratureMind 0.12.0 安装与数据目录说明
+# LiteratureMind 0.13.1 安装与数据目录说明
 
 ## 系统要求
 
@@ -11,10 +11,10 @@
 推荐运行：
 
 ```text
-src-tauri\target\release\bundle\nsis\LiteratureMind_0.12.0_x64-setup.exe
+src-tauri\target\release\bundle\nsis\LiteratureMind_0.13.1_x64-setup.exe
 ```
 
-安装包使用当前用户模式，不要求把科研数据库放入安装目录。当前 0.12.0 未使用代码签名证书，Windows SmartScreen 可能显示“未知发布者”；请核对下方 SHA-256 后再运行。
+安装包使用当前用户模式，不要求把科研数据库放入安装目录。当前 0.13.1 未使用代码签名证书，Windows SmartScreen 可能显示“未知发布者”；请核对下方 SHA-256 后再运行。
 
 也可将 `src-tauri\target\release\literature-mind.exe` 复制到用户有写权限的固定目录，作为便携版本运行。便携版本旁会保存一个很小的 `literaturemind.root.json` 定位文件。
 
@@ -49,17 +49,19 @@ Zotero 关闭时，项目、图谱、关键条目、笔记、关系、搜索、�
 插件包位于：
 
 ```text
-zotero-plugin\dist\LiteratureMind-Zotero-0.1.5.xpi
+zotero-plugin\dist\LiteratureMind-Zotero-0.2.3.xpi
 ```
 
-在 Zotero 7–9 的“工具 → 插件”中通过齿轮菜单选择“Install Plugin From File…”并选择该 XPI。安装后打开 LiteratureMind 设置页复制连接令牌，首次发送时粘贴。插件只向固定回环地址 `127.0.0.1:23120` 发送带令牌的请求，不修改 Zotero。PDF 划线默认通过工具菜单或 `Ctrl+Shift+M` 发送，不改写翻译插件使用的选区结果区域；发送窗口可预览并选择原文、译文或双语。
+在 Zotero 9 的“工具 → 插件”中通过齿轮菜单选择“Install Plugin From File…”并选择该 XPI。安装后在 LiteratureMind“设置 → 插件连接”开始两分钟配对，再到 Zotero 设置的 LiteratureMind 页面点击“自动连接”。插件只向固定回环地址 `127.0.0.1:23120` 发送带令牌的请求，不修改 Zotero。PDF 划线默认通过工具菜单或 `Ctrl+Shift+M` 发送，不改写翻译插件使用的选区结果区域；发送窗口可预览并选择原文、译文或双语，并记录可反向定位的附件、页码和批注信息。
 
 禁用或卸载插件不会删除已导入 LiteratureMind 的内容。若令牌疑似泄露，可在 LiteratureMind 设置中重新生成；这会使 Zotero 中保存的旧令牌失效。
 
 ## 更新、移动与卸载
 
 - 更新前建议在设置页创建手动备份。
-- 0.12.0 将数据库升级到 schema v12，为研究板增加关键条目/论文笔记稳定引用、来源跟随和冻结快照。旧库升级前会自动创建并校验数据库备份；原有研究板、卡片、图片、位置和连接保持不变。源对象以后被删除时，研究板卡片会保留并显示失效诊断。
+- 0.13.1 修复 Zotero 插件设置页初始化卡住和 Windows 来源回溯无法唤起 Zotero 的问题；数据库 schema 仍为 v13。
+- 0.13.0 将数据库升级到 schema v13，为 Zotero PDF 划线关键条目增加结构化来源、页码和批注定位。旧库升级前会自动创建并校验数据库备份，原有关键条目内容保持不变。
+- 0.12.0 将数据库升级到 schema v12，为研究板增加关键条目/论文笔记稳定引用、来源跟随和冻结快照。
 - 0.10.1 将数据库升级到 schema v11，增加独立笔记分栏归属与项目文献标签。若从旧版本更新，升级前会自动创建并校验数据库备份，再依次执行尚未应用的前向迁移；原有项目、模块、文献、笔记、研究板、图谱位置与设置保持不变。旧的非默认项目角色会迁移为项目标签，默认 `supporting` 不生成无意义标签。
 - 研究板图片原件位于 `assets\original\`。当前数据库备份不复制图片原件；需要完整备份、换机或移动数据时，请复制整个 `LiteratureMind\` 目录，而不是只复制 SQLite 文件。
 - 全局字号、信息密度、左右栏状态和右栏宽度使用 `app_meta` 保存；旧版 `ui_scale` 不再参与布局。
@@ -72,13 +74,13 @@ zotero-plugin\dist\LiteratureMind-Zotero-0.1.5.xpi
 
 ```text
 literature-mind.exe
-SHA-256 6B9317584DEF0FB0CEAD2B097A215356DD5E7E0C5AD0DB9FD38F4C7CD91CEA3B
+SHA-256 D4474F7BD48BAC32D5FBF5ADD68C1FE8BDD2D638934A6677BBB4A972B5D26E5A
 
-LiteratureMind_0.12.0_x64-setup.exe
-SHA-256 294540F00791510E0C43F85733C5EB5E4DFA65199D0C88727D86D6A3C7AF9CAA
+LiteratureMind_0.13.1_x64-setup.exe
+SHA-256 DB0674C14718523485E35325B8DB9C214D423D5B319872463EBCAA42538BCCE2
 
-LiteratureMind-Zotero-0.1.5.xpi
-SHA-256 1175A83634E3C94458979CE4BBB96B4335078A87715CA85D88722556A66C1B96
+LiteratureMind-Zotero-0.2.3.xpi
+SHA-256 A4B045E8194862CB1A478CFC29AD3508E52C07703C6E122A167E629CF85FAF3B
 ```
 
 若重新构建，哈希会变化，应以新构建后 `Get-FileHash` 的结果为准。

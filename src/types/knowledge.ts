@@ -71,8 +71,18 @@ export interface KnowledgeEntry {
   contentMd: string;
   sortOrder: number;
   isPromoted: boolean;
+  source: KnowledgeEntrySource | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface KnowledgeEntrySource {
+  sourceKind: "zotero_pdf";
+  itemKey: string;
+  attachmentKey: string;
+  pageIndex: number | null;
+  pageLabel: string | null;
+  annotationKey: string | null;
 }
 
 export interface Note {

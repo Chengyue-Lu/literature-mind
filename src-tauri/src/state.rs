@@ -6,6 +6,7 @@ use crate::data_root::{read_locator, write_locator, DataPaths};
 use crate::db::{initialize_database, DatabaseRuntime};
 use crate::error::AppError;
 use crate::logging::append_log;
+use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::Serialize;
 
 pub struct AppRuntime {
@@ -17,6 +18,8 @@ pub struct AppRuntime {
 struct StateInner {
     runtime: Option<AppRuntime>,
     startup_error: Option<String>,
+    plugin_pairing_expires_at: Option<DateTime<Utc>>,
+    plugin_last_seen_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Default)]
@@ -36,6 +39,86 @@ pub struct AppStatus {
 }
 
 impl AppState {
+    pub fn start_plugin_pairing(&self) -> Result<String, AppError> {
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|error| AppError::State(error.to_string()))?;
+        let expires_at = Utc::now() + Duration::minutes(2);
+        inner.plugin_pairing_expires_at = Some(expires_at);
+        Ok(expires_at.to_rfc3339_opts(SecondsFormat::Secs, true))
+    }
+
+    pub fn cancel_plugin_pairing(&self) -> Result<(), AppError> {
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|error| AppError::State(error.to_string()))?;
+        inner.plugin_pairing_expires_at = None;
+        Ok(())
+    }
+
+    pub fn complete_plugin_pairing(&self) -> Result<bool, AppError> {
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|error| AppError::State(error.to_string()))?;
+        let now = Utc::now();
+        let active = inner
+            .plugin_pairing_expires_at
+            .as_ref()
+            .is_some_and(|expires_at| expires_at > &now);
+        if active {
+            inner.plugin_pairing_expires_at = None;
+            inner.plugin_last_seen_at = Some(now);
+        }
+        Ok(active)
+    }
+
+    pub fn mark_plugin_seen(&self) -> Result<(), AppError> {
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|error| AppError::State(error.to_string()))?;
+        inner.plugin_last_seen_at = Some(Utc::now());
+        Ok(())
+    }
+
+    pub fn plugin_connection_state(
+        &self,
+    ) -> Result<(bool, Option<String>, bool, Option<String>), AppError> {
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|error| AppError::State(error.to_string()))?;
+        let now = Utc::now();
+        let pairing_active = inner
+            .plugin_pairing_expires_at
+            .as_ref()
+            .is_some_and(|expires_at| expires_at > &now);
+        if !pairing_active {
+            inner.plugin_pairing_expires_at = None;
+        }
+        let connected = inner
+            .plugin_last_seen_at
+            .as_ref()
+            .is_some_and(|last_seen_at| {
+                now.signed_duration_since(*last_seen_at) <= Duration::seconds(45)
+            });
+        Ok((
+            pairing_active,
+            inner
+                .plugin_pairing_expires_at
+                .as_ref()
+                .map(|value| value.to_rfc3339_opts(SecondsFormat::Secs, true)),
+            connected,
+            inner
+                .plugin_last_seen_at
+                .as_ref()
+                .map(|value| value.to_rfc3339_opts(SecondsFormat::Secs, true)),
+        ))
+    }
+
     pub fn status(&self) -> Result<AppStatus, AppError> {
         let inner = self
             .inner
@@ -187,7 +270,7 @@ mod tests {
     use crate::data_root::{locator_path, write_locator, DataPaths};
     use crate::error::AppError;
 
-    use super::{executable_directory, initialize_selected_root, load_from_locator};
+    use super::{executable_directory, initialize_selected_root, load_from_locator, AppState};
 
     fn test_directory(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("literature-mind-state-{name}-{}", Uuid::new_v4()))
@@ -203,6 +286,35 @@ mod tests {
             executable_directory().expect("executable directory should resolve"),
             expected
         );
+    }
+
+    #[test]
+    fn plugin_pairing_is_explicit_single_use_and_marks_a_live_connection() {
+        let state = AppState::default();
+        assert!(!state
+            .complete_plugin_pairing()
+            .expect("pairing state should read"));
+        state
+            .start_plugin_pairing()
+            .expect("pairing window should start");
+        assert!(
+            state
+                .plugin_connection_state()
+                .expect("pairing state should read")
+                .0
+        );
+        assert!(state
+            .complete_plugin_pairing()
+            .expect("pairing should complete once"));
+        assert!(!state
+            .complete_plugin_pairing()
+            .expect("pairing should be single use"));
+        let (pairing_active, _, connected, last_seen_at) = state
+            .plugin_connection_state()
+            .expect("connection state should read");
+        assert!(!pairing_active);
+        assert!(connected);
+        assert!(last_seen_at.is_some());
     }
 
     #[test]

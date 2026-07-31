@@ -47,6 +47,14 @@ export function regeneratePluginBridgeToken(): Promise<PluginBridgeInfo> {
   return invoke<PluginBridgeInfo>("regenerate_plugin_bridge_token");
 }
 
+export function startPluginPairing(): Promise<PluginBridgeInfo> {
+  return invoke<PluginBridgeInfo>("start_plugin_pairing");
+}
+
+export function cancelPluginPairing(): Promise<PluginBridgeInfo> {
+  return invoke<PluginBridgeInfo>("cancel_plugin_pairing");
+}
+
 export function exportProjectJson(projectId: string): Promise<ExportInfo> {
   return invoke<ExportInfo>("export_project_json", { projectId });
 }

@@ -152,6 +152,7 @@ test("opens the exact knowledge entry requested by a search result", async () =>
     contentMd: "搜索命中的具体正文",
     sortOrder: 0,
     isPromoted: false,
+    source: null,
     createdAt: "2026-07-15T00:00:00Z",
     updatedAt: "2026-07-15T00:00:00Z",
   }]);
@@ -208,6 +209,7 @@ test("sends a knowledge entry to a selected research board as a live source card
     contentMd: "结论正文",
     sortOrder: 0,
     isPromoted: false,
+    source: null,
     createdAt: "now",
     updatedAt: "now",
   }]);

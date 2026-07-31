@@ -108,6 +108,10 @@
       text: assertText(annotation?.text, "划线内容"),
       comment: String(annotation?.comment ?? "").trim() || null,
       pageLabel: String(annotation?.pageLabel ?? "").trim() || null,
+      pageIndex: Number.isInteger(annotation?.pageIndex) && annotation.pageIndex >= 0
+        ? annotation.pageIndex
+        : null,
+      attachmentKey: String(annotation?.attachmentKey ?? "").trim() || null,
       annotationKey: String(annotation?.key ?? "").trim() || null,
       entryType,
     };

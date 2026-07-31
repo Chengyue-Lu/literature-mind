@@ -491,6 +491,25 @@ main.workspace-shell {
 .settings-toggle strong { font-size: calc(11px * var(--ui-font-scale, 1)); font-weight: 620; }
 .settings-toggle small { color: #829087; font-size: calc(9px * var(--ui-font-scale, 1)); line-height: 1.5; }
 .settings-toggle input { width: 16px; height: 16px; accent-color: #89bd98; cursor: pointer; }
+.settings-heading-row { display: grid; gap: 5px; }
+.settings-heading-row > button { justify-self: start; padding: 5px 8px; }
+.settings-heading-row h2 { margin-top: 2px; }
+.settings-connection-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 12px 0; }
+.settings-connection-summary button { min-width: 0; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 7px; padding: 11px; color: #cdd7d1; border-color: #34423b; background: linear-gradient(145deg, #19231e, #141917); text-align: left; }
+.settings-connection-summary button strong { font-size: calc(10px * var(--ui-font-scale, 1)); }
+.settings-connection-summary button small { grid-column: 2; color: #829087; font-size: calc(9px * var(--ui-font-scale, 1)); }
+.connection-dot { width: 8px; height: 8px; grid-row: 1 / span 2; border-radius: 50%; background: #67716b; }
+.connection-dot.is-connected { background: #8bc49a; box-shadow: 0 0 0 3px #24382a; }
+.settings-entry-button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; color: #cdd7d1; border-color: #34423b; background: #171d1a; text-align: left; }
+.settings-entry-button > span:first-child { display: grid; gap: 4px; }
+.settings-entry-button small { color: #829087; font-size: calc(9px * var(--ui-font-scale, 1)); }
+.plugin-status-card { display: flex; align-items: center; gap: 11px; margin: 12px 0; padding: 13px; border: 1px solid #3c4540; background: #171d1a; }
+.plugin-status-card.is-connected { border-color: #42634c; background: #17221b; }
+.plugin-status-card > div { display: grid; gap: 4px; }
+.plugin-status-card small { min-height: 1em; color: #829087; font-size: calc(9px * var(--ui-font-scale, 1)); }
+.settings-advanced { margin-top: 15px; border-top: 1px solid #303934; padding-top: 12px; }
+.settings-advanced summary { color: #9ba79f; cursor: pointer; font-size: calc(10px * var(--ui-font-scale, 1)); }
+.settings-advanced[open] summary { margin-bottom: 10px; }
 .plugin-bridge-card { display: grid; gap: 10px; padding: 12px; border: 1px solid #34423b; border-radius: 10px; background: linear-gradient(135deg, #19231e, #141917); }
 .plugin-bridge-card > div:not(.button-row) { display: grid; gap: 4px; }
 .plugin-bridge-card span { color: #829087; font-size: calc(9px * var(--ui-font-scale, 1)); }
