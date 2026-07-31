@@ -10,6 +10,11 @@
   <script src="target-dialog.js" />
   <html:main xmlns="http://www.w3.org/1999/xhtml" class="target-dialog">
       <form id="target-form">
+        <section id="direct-paper" class="direct-paper" hidden="hidden">
+          <small>写入现有文献</small>
+          <strong id="direct-paper-title"></strong>
+        </section>
+
         <div class="destination-bar">
           <label for="selection-label">保存到</label>
           <output id="selection-label">请选择项目或模块</output>
@@ -28,6 +33,64 @@
         <p id="empty-state" class="empty-state" hidden="hidden">没有匹配的项目或模块。</p>
 
         <p class="target-hint">点击项目表示保存到项目根；展开项目后可选择其中的模块。</p>
+
+        <section id="excerpt-section" class="excerpt-section" hidden="hidden" aria-labelledby="excerpt-heading">
+          <div class="excerpt-heading-row">
+            <strong id="excerpt-heading">发送内容</strong>
+            <div class="content-modes" role="radiogroup" aria-label="发送内容">
+              <label>
+                <input type="radio" name="content-mode" value="original" />
+                <span>原文</span>
+              </label>
+              <label>
+                <input type="radio" name="content-mode" value="translation" />
+                <span>译文</span>
+              </label>
+              <label>
+                <input type="radio" name="content-mode" value="bilingual" />
+                <span>双语</span>
+              </label>
+            </div>
+          </div>
+          <div class="excerpt-preview">
+            <article>
+              <small>原文</small>
+              <p id="original-preview"></p>
+            </article>
+            <article id="translation-preview-card">
+              <small>译文</small>
+              <p id="translation-preview"></p>
+            </article>
+          </div>
+          <p id="translation-status" class="translation-status" hidden="hidden">
+            尚未检测到译文。请先让 Translate for Zotero 完成翻译，或发送原文。
+          </p>
+          <div class="entry-type-row">
+            <span class="entry-type-caption">保存为</span>
+            <div id="entry-type-picker" class="entry-type-picker">
+              <button
+                id="entry-type"
+                class="entry-type-trigger"
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                aria-controls="entry-type-menu"
+              >
+                <span id="entry-type-label">参考思想</span>
+                <span aria-hidden="true">⌄</span>
+              </button>
+              <div id="entry-type-menu" class="entry-type-menu" role="listbox" hidden="hidden">
+                <button type="button" role="option" data-value="reference_idea">参考思想</button>
+                <button type="button" role="option" data-value="conclusion">核心结论</button>
+                <button type="button" role="option" data-value="method">方法</button>
+                <button type="button" role="option" data-value="data">数据与证据</button>
+                <button type="button" role="option" data-value="limitation">局限与待解决问题</button>
+                <button type="button" role="option" data-value="question">研究问题</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <footer>
           <button id="cancel-button" class="secondary" type="button">取消</button>
           <button id="confirm-button" type="submit">发送</button>

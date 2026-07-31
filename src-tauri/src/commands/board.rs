@@ -2,9 +2,10 @@ use tauri::State;
 
 use crate::models::board::{
     BoardViewportInput, CreateResearchBoardEdgeInput, CreateResearchBoardInput,
-    CreateResearchBoardItemInput, ImportResearchAssetInput, ResearchAsset, ResearchBoard,
-    ResearchBoardEdge, ResearchBoardItem, ResearchBoardSummary, UpdateResearchBoardInput,
-    UpdateResearchBoardItemInput,
+    CreateResearchBoardItemInput, DeliverResearchBoardSourceInput, FreezeResearchBoardSourceInput,
+    ImportResearchAssetInput, ResearchAsset, ResearchBoard, ResearchBoardEdge, ResearchBoardItem,
+    ResearchBoardItemSource, ResearchBoardSourceOption, ResearchBoardSummary,
+    UpdateResearchBoardInput, UpdateResearchBoardItemInput,
 };
 use crate::services::board_service;
 use crate::state::{AppRuntime, AppState};
@@ -80,6 +81,51 @@ pub fn update_research_board_item(
     write(&state, |runtime| {
         let paths = runtime.paths.clone();
         board_service::update_item(&mut runtime.database.connection, &paths, input)
+    })
+}
+
+#[tauri::command]
+pub fn list_research_board_source_options(
+    paper_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<ResearchBoardSourceOption>, String> {
+    state
+        .with_runtime(|runtime| {
+            board_service::list_source_options(&runtime.database.connection, paper_id)
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn deliver_research_board_source(
+    input: DeliverResearchBoardSourceInput,
+    state: State<'_, AppState>,
+) -> Result<ResearchBoard, String> {
+    write(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        board_service::deliver_source(&mut runtime.database.connection, &paths, input)
+    })
+}
+
+#[tauri::command]
+pub fn freeze_research_board_source(
+    input: FreezeResearchBoardSourceInput,
+    state: State<'_, AppState>,
+) -> Result<ResearchBoardItemSource, String> {
+    write(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        board_service::freeze_source(&mut runtime.database.connection, &paths, input)
+    })
+}
+
+#[tauri::command]
+pub fn delete_research_board_source(
+    source_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    write(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        board_service::delete_source(&mut runtime.database.connection, &paths, source_id)
     })
 }
 

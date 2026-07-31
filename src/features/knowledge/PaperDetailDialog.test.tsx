@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { Note, PaperInfo, PaperProjectMembership } from "../../types/knowledge";
 import { knowledgeApi } from "./knowledgeApi";
 import { workspaceApi } from "../projects/workspaceApi";
+import { boardApi } from "../boards/boardApi";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { PaperDetailDialog } from "./PaperDetailDialog";
 
@@ -29,6 +30,14 @@ vi.mock("./knowledgeApi", () => ({
 
 vi.mock("../projects/workspaceApi", () => ({
   workspaceApi: { listModules: vi.fn(), getModuleEvidenceBoard: vi.fn() },
+}));
+
+vi.mock("../boards/boardApi", () => ({
+  boardApi: {
+    listBoards: vi.fn(),
+    getBoard: vi.fn(),
+    deliverSource: vi.fn(),
+  },
 }));
 
 vi.mock("../library/syncApi", () => ({
@@ -88,6 +97,9 @@ beforeEach(() => {
   vi.mocked(knowledgeApi.listProjectPaperTags).mockResolvedValue([]);
   vi.mocked(workspaceApi.listModules).mockResolvedValue([]);
   vi.mocked(workspaceApi.getModuleEvidenceBoard).mockImplementation(async (moduleId) => ({ moduleId, lanes: [], assignments: [], noteAssignments: [] }));
+  vi.mocked(boardApi.listBoards).mockResolvedValue([{ id: "board-1", projectId: "project-1", moduleId: null, name: "论证板", description: "", templateType: "blank", itemCount: 0, updatedAt: "now" }]);
+  vi.mocked(boardApi.getBoard).mockResolvedValue({ id: "board-1", projectId: "project-1", moduleId: null, name: "论证板", description: "", templateType: "blank", panX: 0, panY: 0, zoom: 1, items: [], edges: [], updatedAt: "now" });
+  vi.mocked(boardApi.deliverSource).mockResolvedValue({ id: "board-1", projectId: "project-1", moduleId: null, name: "论证板", description: "", templateType: "blank", panX: 0, panY: 0, zoom: 1, items: [], edges: [], updatedAt: "now" });
   vi.mocked(knowledgeApi.updateNote).mockImplementation(async (_id, parentNoteId, title, contentMd) => ({
     ...note,
     parentNoteId,
@@ -185,4 +197,32 @@ test("lists every project membership and edits only the current project", async 
     paperId: "paper-1", projectId: "project-1", importance: 5,
     tags: [], modules: [],
   }));
+});
+
+test("sends a knowledge entry to a selected research board as a live source card", async () => {
+  vi.mocked(knowledgeApi.listEntries).mockResolvedValue([{
+    id: "knowledge-send",
+    paperId: "paper-1",
+    entryType: "conclusion",
+    title: "待投递结论",
+    contentMd: "结论正文",
+    sortOrder: 0,
+    isPromoted: false,
+    createdAt: "now",
+    updatedAt: "now",
+  }]);
+  render(<PaperDetailDialog paperId="paper-1" currentProjectId="project-1" initialTab="knowledge" onClose={vi.fn()} onGraphChanged={vi.fn()} onNavigateRelation={vi.fn()} onCreateLinkedNote={vi.fn()} onOpenStandaloneNote={vi.fn()} />);
+  await screen.findByText("待投递结论");
+  fireEvent.click(screen.getByRole("button", { name: "发送到研究板" }));
+  const dialog = await screen.findByRole("dialog", { name: "发送到研究板" });
+  const submit = within(dialog).getByRole("button", { name: "发送到研究板" });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  await waitFor(() => expect(boardApi.deliverSource).toHaveBeenCalledWith(expect.objectContaining({
+    boardId: "board-1",
+    paperId: "paper-1",
+    sourceType: "knowledge",
+    sourceId: "knowledge-send",
+    targetItemId: null,
+  })));
 });

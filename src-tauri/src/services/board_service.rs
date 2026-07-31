@@ -9,9 +9,10 @@ use crate::db::{now_utc, prepare_write};
 use crate::error::AppError;
 use crate::models::board::{
     BoardViewportInput, CreateResearchBoardEdgeInput, CreateResearchBoardInput,
-    CreateResearchBoardItemInput, ImportResearchAssetInput, ResearchAsset, ResearchBoard,
-    ResearchBoardEdge, ResearchBoardItem, ResearchBoardSummary, UpdateResearchBoardInput,
-    UpdateResearchBoardItemInput,
+    CreateResearchBoardItemInput, DeliverResearchBoardSourceInput, FreezeResearchBoardSourceInput,
+    ImportResearchAssetInput, ResearchAsset, ResearchBoard, ResearchBoardEdge, ResearchBoardItem,
+    ResearchBoardItemSource, ResearchBoardSourceOption, ResearchBoardSummary,
+    UpdateResearchBoardInput, UpdateResearchBoardItemInput,
 };
 use crate::repositories::board_repository as repository;
 
@@ -177,6 +178,203 @@ pub fn update_item(
         .into_iter()
         .find(|item| item.id == input.id)
         .ok_or_else(|| AppError::NotFound(format!("研究板条目 {}", input.id)))
+}
+
+pub fn list_source_options(
+    connection: &Connection,
+    paper_id: String,
+) -> Result<Vec<ResearchBoardSourceOption>, AppError> {
+    ensure_exists(connection, "papers", &paper_id, "文献")?;
+    repository::list_source_options(connection, &paper_id)
+}
+
+pub fn deliver_source(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    input: DeliverResearchBoardSourceInput,
+) -> Result<ResearchBoard, AppError> {
+    if !matches!(input.source_type.as_str(), "knowledge" | "paper_note") {
+        return Err(AppError::Validation("未知的研究板内容来源类型".to_string()));
+    }
+    validate_geometry(input.x, input.y, 320.0, 190.0)?;
+    let board = repository::get_board(connection, &input.board_id)?;
+    let paper_belongs: bool = connection.query_row(
+        "SELECT EXISTS(
+           SELECT 1 FROM project_papers WHERE project_id = ?1 AND paper_id = ?2
+         )",
+        params![board.project_id, input.paper_id],
+        |row| row.get(0),
+    )?;
+    if !paper_belongs {
+        return Err(AppError::Validation(
+            "文献不属于所选研究板的项目".to_string(),
+        ));
+    }
+    let option = repository::list_source_options(connection, &input.paper_id)?
+        .into_iter()
+        .find(|option| {
+            option.source_type == input.source_type && option.source_id == input.source_id
+        })
+        .ok_or_else(|| AppError::NotFound("待投递的研究内容".to_string()))?;
+    if let Some(existing) = repository::find_item_source(
+        connection,
+        &input.board_id,
+        &input.source_type,
+        &input.source_id,
+    )? {
+        return Err(AppError::Validation(format!(
+            "该内容已位于研究板条目 {} 中",
+            existing.board_item_id
+        )));
+    }
+
+    let target_item_id = if let Some(target_item_id) = input.target_item_id.as_deref() {
+        let target_matches: bool = connection.query_row(
+            "SELECT EXISTS(
+               SELECT 1 FROM research_board_items
+               WHERE id = ?1 AND board_id = ?2 AND item_type = 'paper' AND ref_id = ?3
+             )",
+            params![target_item_id, input.board_id, input.paper_id],
+            |row| row.get(0),
+        )?;
+        if !target_matches {
+            return Err(AppError::Validation(
+                "只能附加到当前研究板中对应的文献卡".to_string(),
+            ));
+        }
+        target_item_id.to_string()
+    } else {
+        Uuid::new_v4().to_string()
+    };
+
+    prepare_write(connection, paths)?;
+    let now = now_utc();
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if input.target_item_id.is_none() {
+        let z_index = board
+            .items
+            .iter()
+            .map(|item| item.z_index)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        repository::insert_item(
+            &transaction,
+            &target_item_id,
+            &input.board_id,
+            "text",
+            None,
+            None,
+            &option.title,
+            "",
+            input.x,
+            input.y,
+            320.0,
+            190.0,
+            z_index,
+            &now,
+        )?;
+    }
+    let sort_order = repository::next_item_source_sort_order(&transaction, &target_item_id)?;
+    repository::insert_item_source(
+        &transaction,
+        &Uuid::new_v4().to_string(),
+        &input.board_id,
+        &target_item_id,
+        &input.source_type,
+        &input.source_id,
+        &option.title,
+        &option.body_md,
+        sort_order,
+        &now,
+    )?;
+    transaction.execute(
+        "UPDATE research_boards SET updated_at = ?2 WHERE id = ?1",
+        params![input.board_id, now],
+    )?;
+    transaction.commit()?;
+    repository::get_board(connection, &board.id)
+}
+
+pub fn freeze_source(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    input: FreezeResearchBoardSourceInput,
+) -> Result<ResearchBoardItemSource, AppError> {
+    let existing = repository::get_item_source(connection, &input.id)?;
+    let (snapshot_title, snapshot_body_md) = if input.is_frozen {
+        if existing.is_missing {
+            return Err(AppError::Validation(
+                "来源已失效，无法从当前内容创建快照".to_string(),
+            ));
+        }
+        let paper_id = existing
+            .paper_id
+            .as_deref()
+            .ok_or_else(|| AppError::NotFound("内容来源所属文献".to_string()))?;
+        let live = repository::list_source_options(connection, paper_id)?
+            .into_iter()
+            .find(|option| {
+                option.source_type == existing.source_type && option.source_id == existing.source_id
+            })
+            .ok_or_else(|| AppError::NotFound("内容来源".to_string()))?;
+        (live.title, live.body_md)
+    } else {
+        if existing.is_missing {
+            return Err(AppError::Validation(
+                "来源已失效，不能恢复为跟随来源".to_string(),
+            ));
+        }
+        (
+            existing.snapshot_title.clone(),
+            existing.snapshot_body_md.clone(),
+        )
+    };
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::update_item_source_frozen(
+        &transaction,
+        &input.id,
+        input.is_frozen,
+        &snapshot_title,
+        &snapshot_body_md,
+        &now_utc(),
+    )?;
+    transaction.commit()?;
+    repository::get_item_source(connection, &input.id)
+}
+
+pub fn delete_source(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    source_id: String,
+) -> Result<(), AppError> {
+    let source = repository::get_item_source(connection, &source_id)?;
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::delete_item_source(&transaction, &source_id)?;
+    let remaining: i64 = transaction.query_row(
+        "SELECT COUNT(*) FROM research_board_item_sources WHERE board_item_id = ?1",
+        params![source.board_item_id],
+        |row| row.get(0),
+    )?;
+    let standalone_text: bool = transaction.query_row(
+        "SELECT EXISTS(
+           SELECT 1 FROM research_board_items
+           WHERE id = ?1 AND item_type = 'text' AND ref_id IS NULL AND asset_id IS NULL
+         )",
+        params![source.board_item_id],
+        |row| row.get(0),
+    )?;
+    if remaining == 0 && standalone_text {
+        repository::delete_item(&transaction, &source.board_item_id)?;
+    }
+    transaction.execute(
+        "UPDATE research_boards SET updated_at = ?2 WHERE id = ?1",
+        params![source.board_id, now_utc()],
+    )?;
+    transaction.commit()?;
+    Ok(())
 }
 
 pub fn delete_item(

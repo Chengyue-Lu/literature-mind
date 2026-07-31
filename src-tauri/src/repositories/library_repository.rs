@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
@@ -493,19 +491,19 @@ pub fn list_attachments(
     rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
 }
 
-pub fn attachment_path(connection: &Connection, attachment_id: &str) -> Result<PathBuf, AppError> {
-    let path: Option<String> = connection
+pub fn attachment_zotero_key(
+    connection: &Connection,
+    attachment_id: &str,
+) -> Result<String, AppError> {
+    connection
         .query_row(
-            "SELECT local_path_cache FROM attachments WHERE id = ?1",
+            "SELECT zotero_attachment_key FROM attachments WHERE id = ?1",
             params![attachment_id],
-            |row| row.get(0),
+            |row| row.get::<_, String>(0),
         )
-        .optional()?;
-    let path = path.ok_or_else(|| AppError::NotFound(format!("附件 {attachment_id}")))?;
-    if path.trim().is_empty() {
-        return Err(AppError::NotFound("Zotero 未返回附件本地路径".to_string()));
-    }
-    Ok(PathBuf::from(path))
+        .optional()?
+        .filter(|key| !key.trim().is_empty())
+        .ok_or_else(|| AppError::NotFound(format!("附件 {attachment_id}")))
 }
 
 pub fn remove_from_project(

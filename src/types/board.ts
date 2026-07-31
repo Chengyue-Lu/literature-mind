@@ -41,8 +41,41 @@ export interface ResearchBoardItem {
   width: number;
   height: number;
   zIndex: number;
+  sources: ResearchBoardItemSource[];
+  referenceTitle: string | null;
+  referenceBodyMd: string | null;
+  referenceMissing: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export type ResearchBoardSourceType = "knowledge" | "paper_note";
+
+export interface ResearchBoardItemSource {
+  id: string;
+  boardId: string;
+  boardItemId: string;
+  sourceType: ResearchBoardSourceType;
+  sourceId: string;
+  paperId: string | null;
+  title: string;
+  bodyMd: string;
+  snapshotTitle: string;
+  snapshotBodyMd: string;
+  isFrozen: boolean;
+  isMissing: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ResearchBoardSourceOption {
+  sourceType: ResearchBoardSourceType;
+  sourceId: string;
+  paperId: string;
+  title: string;
+  bodyMd: string;
+  kindLabel: string;
 }
 
 export interface ResearchBoardEdge {
@@ -93,4 +126,14 @@ export interface CreateResearchBoardItemInput {
   y: number;
   width: number;
   height: number;
+}
+
+export interface DeliverResearchBoardSourceInput {
+  boardId: string;
+  paperId: string;
+  sourceType: ResearchBoardSourceType;
+  sourceId: string;
+  targetItemId: string | null;
+  x: number;
+  y: number;
 }

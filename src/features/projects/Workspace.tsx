@@ -151,6 +151,7 @@ export function Workspace({
   const [focusedStandaloneNoteId, setFocusedStandaloneNoteId] = useState<string | undefined>();
   const [standaloneNotePreset, setStandaloneNotePreset] = useState<StandaloneNoteCreationPreset | undefined>();
   const [externalDataRevision, setExternalDataRevision] = useState(0);
+  const workspaceLoadRevisionRef = useRef(0);
   const [workspaceRefreshing, setWorkspaceRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -325,6 +326,7 @@ export function Workspace({
   }, []);
 
   const refreshCurrentWorkspace = useCallback(async () => {
+    const loadRevision = ++workspaceLoadRevisionRef.current;
     if (!currentProjectId) {
       setModules([]);
       setGraph(null);
@@ -335,6 +337,9 @@ export function Workspace({
       workspaceApi.listModules(currentProjectId),
       workspaceApi.getProjectGraph(currentProjectId),
     ]);
+    if (loadRevision !== workspaceLoadRevisionRef.current || loadedGraph.projectId !== currentProjectId) {
+      return;
+    }
     setModules(loadedModules);
     setGraph(loadedGraph);
     setSelection((current) => {
@@ -1046,7 +1051,10 @@ export function Workspace({
           className="project-switcher"
           value={currentProjectId ?? ""}
           onChange={(event) => {
+            workspaceLoadRevisionRef.current += 1;
             setCurrentProjectId(event.target.value || null);
+            setModules([]);
+            setGraph(null);
             setSelection(null);
             setViewLevel(event.target.value ? "project" : "universe");
             setActiveModuleId(null);
@@ -1272,7 +1280,7 @@ export function Workspace({
               onOpenNote={(noteId) => openStandaloneNotes(noteId)}
               onOpenPaper={(paperId, projectId) => openPaperWorkbench(paperId, "overview", projectId)}
             />
-          ) : workspaceMode === "structure" && currentProject && graph ? (
+          ) : workspaceMode === "structure" && currentProject && graph?.projectId === currentProjectId ? (
             <ProjectStructureView
               project={currentProject}
               modules={modules}
@@ -1291,7 +1299,7 @@ export function Workspace({
               onOpenPaper={(paper) => openPaperWorkbench(paper.refId)}
               onOpenNote={(noteId) => openStandaloneNotes(noteId)}
             />
-          ) : workspaceMode === "evidence" && currentProject && graph && activeModuleId ? (
+          ) : workspaceMode === "evidence" && currentProject && graph?.projectId === currentProjectId && activeModuleId ? (
             <EvidenceBoard
               graph={graph}
               modules={modules}
@@ -1334,6 +1342,7 @@ export function Workspace({
                   const knowledgeNode = graph?.nodes.find((node) => node.nodeType === "knowledge" && node.refId === targetRefId);
                   if (knowledgeNode?.parentRefId) openPaperWorkbench(knowledgeNode.parentRefId, "knowledge", currentProjectId, targetRefId);
                 }}
+                onNavigateUp={() => openWorkspaceMode(activeModuleId ? "evidence" : "structure")}
               />
             </Suspense>
           ) : workspaceMode === "notes" ? (

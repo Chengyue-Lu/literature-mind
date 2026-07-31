@@ -45,6 +45,30 @@ pub struct ResearchBoardItem {
     pub width: f64,
     pub height: f64,
     pub z_index: i64,
+    pub sources: Vec<ResearchBoardItemSource>,
+    pub reference_title: Option<String>,
+    pub reference_body_md: Option<String>,
+    pub reference_missing: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResearchBoardItemSource {
+    pub id: String,
+    pub board_id: String,
+    pub board_item_id: String,
+    pub source_type: String,
+    pub source_id: String,
+    pub paper_id: Option<String>,
+    pub title: String,
+    pub body_md: String,
+    pub snapshot_title: String,
+    pub snapshot_body_md: String,
+    pub is_frozen: bool,
+    pub is_missing: bool,
+    pub sort_order: i64,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -120,6 +144,36 @@ pub struct UpdateResearchBoardItemInput {
     pub width: f64,
     pub height: f64,
     pub z_index: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeliverResearchBoardSourceInput {
+    pub board_id: String,
+    pub paper_id: String,
+    pub source_type: String,
+    pub source_id: String,
+    pub target_item_id: Option<String>,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FreezeResearchBoardSourceInput {
+    pub id: String,
+    pub is_frozen: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResearchBoardSourceOption {
+    pub source_type: String,
+    pub source_id: String,
+    pub paper_id: String,
+    pub title: String,
+    pub body_md: String,
+    pub kind_label: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

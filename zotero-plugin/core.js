@@ -77,6 +77,20 @@
     };
   }
 
+  function selectExcerptText(originalText, translatedText, contentMode) {
+    const original = assertText(originalText, "划线原文");
+    const translation = String(translatedText ?? "").trim();
+    const mode = ["original", "translation", "bilingual"].includes(contentMode)
+      ? contentMode
+      : "original";
+    if (mode === "original") return original;
+    if (!translation || translation === original) {
+      throw new Error("尚未读取到译文。请等待 Translate for Zotero 显示译文后重试，或切换为“原文”。");
+    }
+    if (mode === "translation") return translation;
+    return `原文\n${original}\n\n译文\n${translation}`;
+  }
+
   function buildExcerptPayload(itemKey, target, annotation, entryType) {
     const allowedTypes = new Set([
       "conclusion",
@@ -89,7 +103,7 @@
     if (!allowedTypes.has(entryType)) throw new Error("未知的关键条目类型");
     return {
       itemKey: assertText(itemKey, "Zotero 条目 Key"),
-      projectId: assertText(target?.projectId, "项目 ID"),
+      projectId: target?.projectId ? assertText(target.projectId, "项目 ID") : null,
       moduleId: target?.moduleId || null,
       text: assertText(annotation?.text, "划线内容"),
       comment: String(annotation?.comment ?? "").trim() || null,
@@ -103,6 +117,7 @@
     flattenTargets,
     buildTargetTree,
     buildPaperPayload,
+    selectExcerptText,
     buildExcerptPayload,
   };
 })(this);

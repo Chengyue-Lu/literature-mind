@@ -37,13 +37,21 @@ pub struct PluginPaperInput {
 #[serde(rename_all = "camelCase")]
 pub struct PluginExcerptInput {
     pub item_key: String,
-    pub project_id: String,
+    pub project_id: Option<String>,
     pub module_id: Option<String>,
     pub text: String,
     pub comment: Option<String>,
     pub page_label: Option<String>,
     pub annotation_key: Option<String>,
     pub entry_type: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginPaperStatus {
+    pub imported: bool,
+    pub paper_id: Option<String>,
+    pub paper_title: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
