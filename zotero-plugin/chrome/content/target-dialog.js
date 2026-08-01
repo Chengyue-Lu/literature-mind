@@ -17,6 +17,7 @@ let selectedKey = "";
 let filterText = "";
 let selectedContentMode = "original";
 let selectedEntryType = "reference_idea";
+let selectedEntryTitle = "";
 
 function targetKey(node) {
   return `${node.projectId}:${node.moduleId || ""}`;
@@ -146,6 +147,7 @@ function confirmSelection() {
     if (content) {
       dialogArguments.contentMode = selectedContentMode;
       dialogArguments.entryType = selectedEntryType;
+      dialogArguments.entryTitle = selectedEntryTitle;
     }
     window.close();
     return;
@@ -159,6 +161,7 @@ function confirmSelection() {
   if (content) {
     dialogArguments.contentMode = selectedContentMode;
     dialogArguments.entryType = selectedEntryType;
+    dialogArguments.entryTitle = selectedEntryTitle;
   }
   window.close();
 }
@@ -189,6 +192,12 @@ function initializeContentPicker() {
     !translationText,
   );
   document.getElementById("translation-status").hidden = Boolean(translationText);
+  const entryTitle = document.getElementById("entry-title");
+  selectedEntryTitle = String(content.entryTitle || dialogArguments.entryTitle || "").trim();
+  entryTitle.value = selectedEntryTitle;
+  entryTitle.addEventListener("input", () => {
+    selectedEntryTitle = entryTitle.value.trim();
+  });
 
   const requestedMode = ["original", "translation", "bilingual"].includes(content.contentMode)
     ? content.contentMode

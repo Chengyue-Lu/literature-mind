@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::data_root::DataPaths;
 use crate::error::AppError;
 
-pub const LATEST_SCHEMA_VERSION: u32 = 13;
+pub const LATEST_SCHEMA_VERSION: u32 = 15;
 const MIGRATIONS: &[(u32, &str, &str)] = &[
     (
         1,
@@ -75,6 +75,16 @@ const MIGRATIONS: &[(u32, &str, &str)] = &[
         13,
         "knowledge_entry_sources",
         include_str!("../../migrations/0013_knowledge_entry_sources.sql"),
+    ),
+    (
+        14,
+        "research_board_resources",
+        include_str!("../../migrations/0014_research_board_resources.sql"),
+    ),
+    (
+        15,
+        "research_board_content_cards",
+        include_str!("../../migrations/0015_research_board_content_cards.sql"),
     ),
 ];
 
@@ -627,6 +637,74 @@ mod tests {
                 .file_name()
                 .to_string_lossy()
                 .starts_with("migration-pre-v11-")));
+        drop(runtime);
+        fs::remove_dir_all(selected).expect("migration test should clean");
+    }
+
+    #[test]
+    fn migrates_v14_attached_sources_to_docked_child_cards() {
+        let (selected, paths) = test_paths("migration-v15-content-cards");
+        let legacy = Connection::open(&paths.database).expect("v14 database should open");
+        for migration in [
+            include_str!("../../migrations/0001_initial.sql"),
+            include_str!("../../migrations/0002_relation_details.sql"),
+            include_str!("../../migrations/0003_search_index_sync.sql"),
+            include_str!("../../migrations/0004_standalone_notes.sql"),
+            include_str!("../../migrations/0005_scoped_standalone_notes.sql"),
+            include_str!("../../migrations/0006_standalone_note_positions.sql"),
+            include_str!("../../migrations/0007_workspace_persistence.sql"),
+            include_str!("../../migrations/0008_module_evidence_lanes.sql"),
+            include_str!("../../migrations/0009_local_note_references.sql"),
+            include_str!("../../migrations/0010_research_boards.sql"),
+            include_str!("../../migrations/0011_evidence_items_and_project_tags.sql"),
+            include_str!("../../migrations/0012_research_board_sources.sql"),
+            include_str!("../../migrations/0013_knowledge_entry_sources.sql"),
+            include_str!("../../migrations/0014_research_board_resources.sql"),
+        ] {
+            legacy
+                .execute_batch(migration)
+                .expect("legacy migration should apply");
+        }
+        legacy.execute_batch(
+            "INSERT INTO app_meta(key, value) VALUES ('schema_version', '14');
+             INSERT INTO projects(id, name, created_at, updated_at)
+             VALUES ('project-v14', 'Legacy board project', 'now', 'now');
+             INSERT INTO papers(id, zotero_item_key, item_type, title, imported_at, refreshed_at)
+             VALUES ('paper-v14', 'MIGRATEV14', 'journalArticle', 'Legacy paper', 'now', 'now');
+             INSERT INTO project_papers(project_id, paper_id, importance, project_role, added_at, updated_at)
+             VALUES ('project-v14', 'paper-v14', 3, 'supporting', 'now', 'now');
+             INSERT INTO knowledge_entries(id, paper_id, entry_type, title, content_md, created_at, updated_at)
+             VALUES ('entry-v14', 'paper-v14', 'conclusion', 'Legacy conclusion', 'Body', 'now', 'now');
+             INSERT INTO research_boards(id, project_id, name, template_type, created_at, updated_at)
+             VALUES ('board-v14', 'project-v14', 'Legacy board', 'blank', 'now', 'now');
+             INSERT INTO research_board_items(
+               id, board_id, item_type, ref_id, title, x, y, width, height, created_at, updated_at
+             ) VALUES ('paper-card-v14', 'board-v14', 'paper', 'paper-v14', '', 80, 80, 300, 160, 'now', 'now');
+             INSERT INTO research_board_item_sources(
+               id, board_id, board_item_id, source_type, source_id,
+               snapshot_title, snapshot_body_md, sort_order, created_at, updated_at
+             ) VALUES (
+               'source-v14', 'board-v14', 'paper-card-v14', 'knowledge', 'entry-v14',
+               'Legacy conclusion', 'Body', 0, 'now', 'now'
+             );"
+        ).expect("v14 data should seed");
+        drop(legacy);
+
+        let runtime = initialize_database(&paths).expect("v15 migration should succeed");
+        let migrated: (String, String, i64, String, String) = runtime.connection.query_row(
+            "SELECT item.parent_item_id, item.layout_mode, item.dock_order,
+                    source.board_item_id, source.source_kind
+             FROM research_board_item_sources source
+             JOIN research_board_items item ON item.id = source.board_item_id
+             WHERE source.id = 'source-v14'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        ).expect("migrated source card should load");
+        assert_eq!(migrated.0, "paper-card-v14");
+        assert_eq!(migrated.1, "docked");
+        assert_eq!(migrated.2, 0);
+        assert_eq!(migrated.3, "source-card-source-v14");
+        assert_eq!(migrated.4, "conclusion");
         drop(runtime);
         fs::remove_dir_all(selected).expect("migration test should clean");
     }

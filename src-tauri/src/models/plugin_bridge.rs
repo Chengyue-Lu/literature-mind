@@ -56,6 +56,7 @@ pub struct PluginExcerptInput {
     pub attachment_key: Option<String>,
     pub annotation_key: Option<String>,
     pub entry_type: String,
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

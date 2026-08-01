@@ -172,5 +172,6 @@ export interface StandaloneNoteTarget {
   targetType: StandaloneNoteTargetType;
   targetRefId: string;
   label: string;
+  translatedLabel?: string;
   groupLabel: string;
 }

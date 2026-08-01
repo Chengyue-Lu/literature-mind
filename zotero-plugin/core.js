@@ -91,7 +91,7 @@
     return `原文\n${original}\n\n译文\n${translation}`;
   }
 
-  function buildExcerptPayload(itemKey, target, annotation, entryType) {
+  function buildExcerptPayload(itemKey, target, annotation, entryType, title = "") {
     const allowedTypes = new Set([
       "conclusion",
       "reference_idea",
@@ -114,6 +114,7 @@
       attachmentKey: String(annotation?.attachmentKey ?? "").trim() || null,
       annotationKey: String(annotation?.key ?? "").trim() || null,
       entryType,
+      title: String(title ?? "").trim() || null,
     };
   }
 

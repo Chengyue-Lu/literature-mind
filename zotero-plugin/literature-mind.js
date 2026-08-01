@@ -399,6 +399,8 @@ async function sendLastReaderSelection(window) {
       originalText,
       translationText,
       contentMode: getSelectionContentMode(),
+      entryTitle: String(selection.annotation.comment || "").trim().split(/\r?\n/, 1)[0]
+        || originalText.trim().replace(/\s+/g, " ").slice(0, 72),
     };
     const paperStatus = await request(
       window,
@@ -408,17 +410,20 @@ async function sendLastReaderSelection(window) {
     let target = null;
     let contentMode;
     let entryType;
+    let entryTitle;
     if (paperStatus.imported) {
       const choice = await chooseExistingPaper(window, paperStatus, content);
       if (!choice) return;
       contentMode = choice.contentMode;
       entryType = choice.entryType;
+      entryTitle = choice.entryTitle;
     } else {
       const choice = await chooseTarget(window, content);
       if (!choice) return;
       target = choice.target;
       contentMode = choice.contentMode;
       entryType = choice.entryType;
+      entryTitle = choice.entryTitle;
     }
     const selectedText = Core.selectExcerptText(
       originalText,
@@ -432,6 +437,7 @@ async function sendLastReaderSelection(window) {
         target,
         { ...selection.annotation, text: selectedText },
         entryType,
+        entryTitle,
       ),
     });
     stopTranslationCapture();
@@ -518,6 +524,7 @@ async function chooseTarget(window, content = null) {
     content,
     contentMode: content?.contentMode || "original",
     entryType: Zotero.Prefs.get(LAST_ENTRY_TYPE_PREF, true) || "reference_idea",
+    entryTitle: content?.entryTitle || "",
     result: null,
   };
   window.openDialog(
@@ -538,6 +545,7 @@ async function chooseTarget(window, content = null) {
     target,
     contentMode: content ? dialogData.contentMode : "original",
     entryType: content ? dialogData.entryType : null,
+    entryTitle: content ? dialogData.entryTitle : null,
   };
 }
 
@@ -551,6 +559,7 @@ async function chooseExistingPaper(window, paperStatus, content) {
     content,
     contentMode: content?.contentMode || "original",
     entryType: Zotero.Prefs.get(LAST_ENTRY_TYPE_PREF, true) || "reference_idea",
+    entryTitle: content?.entryTitle || "",
     confirmed: false,
   };
   window.openDialog(
@@ -560,7 +569,7 @@ async function chooseExistingPaper(window, paperStatus, content) {
     dialogData,
   );
   return dialogData.confirmed
-    ? { contentMode: dialogData.contentMode, entryType: dialogData.entryType }
+    ? { contentMode: dialogData.contentMode, entryType: dialogData.entryType, entryTitle: dialogData.entryTitle }
     : null;
 }
 

@@ -331,6 +331,28 @@ input:focus-visible {
   font-size: 12px;
 }
 
+.entry-title-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.entry-title-row span {
+  color: GrayText;
+  font-size: 12px;
+}
+
+.entry-title-row input {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid color-mix(in srgb, CanvasText 28%, transparent);
+  border-radius: 6px;
+  padding: 6px 9px;
+  background: Field;
+  color: FieldText;
+}
+
 .entry-type-picker {
   position: relative;
   min-width: 0;
