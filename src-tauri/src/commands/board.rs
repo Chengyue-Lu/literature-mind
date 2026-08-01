@@ -5,7 +5,7 @@ use crate::models::board::{
     CreateResearchBoardItemInput, DeliverResearchBoardSourceInput, FreezeResearchBoardSourceInput,
     ImportResearchAssetInput, ResearchAsset, ResearchBoard, ResearchBoardEdge, ResearchBoardItem,
     ResearchBoardItemSource, ResearchBoardSourceOption, ResearchBoardSummary,
-    UpdateResearchBoardInput, UpdateResearchBoardItemInput,
+    UpdateResearchBoardInput, UpdateResearchBoardItemInput, UpdateResearchBoardSourceInput,
 };
 use crate::services::board_service;
 use crate::state::{AppRuntime, AppState};
@@ -119,6 +119,17 @@ pub fn freeze_research_board_source(
 }
 
 #[tauri::command]
+pub fn update_research_board_source(
+    input: UpdateResearchBoardSourceInput,
+    state: State<'_, AppState>,
+) -> Result<ResearchBoardItemSource, String> {
+    write(&state, |runtime| {
+        let paths = runtime.paths.clone();
+        board_service::update_source_display(&mut runtime.database.connection, &paths, input)
+    })
+}
+
+#[tauri::command]
 pub fn delete_research_board_source(
     source_id: String,
     state: State<'_, AppState>,
@@ -205,6 +216,14 @@ pub fn get_research_asset_bytes(
             board_service::get_asset_bytes(&runtime.database.connection, &runtime.paths, asset_id)
         })
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn open_research_board_resource(
+    resource_kind: String,
+    resource_uri: String,
+) -> Result<(), String> {
+    board_service::open_resource(&resource_kind, &resource_uri).map_err(|error| error.to_string())
 }
 
 fn write<T>(

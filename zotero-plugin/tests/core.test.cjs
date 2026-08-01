@@ -93,6 +93,7 @@ test("normalizes optional excerpt metadata", () => {
       attachmentKey: "PDF00001",
       annotationKey: null,
       entryType: "reference_idea",
+      title: null,
     },
   );
 });
@@ -116,8 +117,20 @@ test("builds a targetless excerpt payload for a paper already in LiteratureMind"
       attachmentKey: null,
       annotationKey: "ANNOT001",
       entryType: "conclusion",
+      title: null,
     },
   );
+});
+
+test("includes a user-defined excerpt title", () => {
+  const payload = plain(core.buildExcerptPayload(
+    "ABCD1234",
+    null,
+    { text: "selected evidence", pageLabel: "8" },
+    "data",
+    "  Solar forecast evidence  ",
+  ));
+  assert.equal(payload.title, "Solar forecast evidence");
 });
 
 test("selects original, translated, or bilingual excerpt content", () => {

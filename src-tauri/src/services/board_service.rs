@@ -1,8 +1,16 @@
 use std::fs;
 use std::path::{Component, Path};
+#[cfg(not(target_os = "windows"))]
+use std::process::Command;
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use uuid::Uuid;
+#[cfg(target_os = "windows")]
+use windows::core::HSTRING;
+#[cfg(target_os = "windows")]
+use windows::Win32::UI::Shell::ShellExecuteW;
+#[cfg(target_os = "windows")]
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::data_root::DataPaths;
 use crate::db::{now_utc, prepare_write};
@@ -12,7 +20,7 @@ use crate::models::board::{
     CreateResearchBoardItemInput, DeliverResearchBoardSourceInput, FreezeResearchBoardSourceInput,
     ImportResearchAssetInput, ResearchAsset, ResearchBoard, ResearchBoardEdge, ResearchBoardItem,
     ResearchBoardItemSource, ResearchBoardSourceOption, ResearchBoardSummary,
-    UpdateResearchBoardInput, UpdateResearchBoardItemInput,
+    UpdateResearchBoardInput, UpdateResearchBoardItemInput, UpdateResearchBoardSourceInput,
 };
 use crate::repositories::board_repository as repository;
 
@@ -99,6 +107,7 @@ pub fn create_item(
     input: CreateResearchBoardItemInput,
 ) -> Result<ResearchBoardItem, AppError> {
     validate_geometry(input.x, input.y, input.width, input.height)?;
+    validate_layout(connection, &input.board_id, input.parent_item_id.as_deref(), &input.layout_mode)?;
     if !matches!(
         input.item_type.as_str(),
         "paper" | "note" | "knowledge" | "image" | "text" | "section"
@@ -110,6 +119,15 @@ pub fn create_item(
     }
     let board = repository::get_board(connection, &input.board_id)?;
     validate_item_reference(connection, &board.project_id, &input)?;
+    if let Some(ref_id) = input.ref_id.as_deref() {
+        if repository::find_reference_item(connection, &input.board_id, &input.item_type, ref_id)?
+            .is_some()
+        {
+            return Err(AppError::Validation(
+                "该研究对象已在当前研究板中；已存在的卡片不会重复创建".to_string(),
+            ));
+        }
+    }
     prepare_write(connection, paths)?;
     let id = Uuid::new_v4().to_string();
     let now = now_utc();
@@ -128,6 +146,8 @@ pub fn create_item(
         &input.item_type,
         input.ref_id.as_deref(),
         input.asset_id.as_deref(),
+        input.resource_kind.trim(),
+        input.resource_uri.trim(),
         input.title.trim(),
         &input.body_md,
         input.x,
@@ -135,6 +155,9 @@ pub fn create_item(
         input.width,
         input.height,
         z_index,
+        input.parent_item_id.as_deref(),
+        &input.layout_mode,
+        input.dock_order,
         &now,
     )?;
     transaction.execute(
@@ -155,13 +178,7 @@ pub fn update_item(
     input: UpdateResearchBoardItemInput,
 ) -> Result<ResearchBoardItem, AppError> {
     validate_geometry(input.x, input.y, input.width, input.height)?;
-    if input.title.chars().count() > 240
-        || input.body_md.chars().count() > 100_000
-        || !(0..=1_000_000).contains(&input.z_index)
-    {
-        return Err(AppError::Validation("研究板条目更新无效".to_string()));
-    }
-    let board_id: String = connection
+    let item_board_id: String = connection
         .query_row(
             "SELECT board_id FROM research_board_items WHERE id = ?1",
             params![input.id],
@@ -169,11 +186,18 @@ pub fn update_item(
         )
         .optional()?
         .ok_or_else(|| AppError::NotFound(format!("研究板条目 {}", input.id)))?;
+    validate_layout(connection, &item_board_id, input.parent_item_id.as_deref(), &input.layout_mode)?;
+    if input.title.chars().count() > 240
+        || input.body_md.chars().count() > 100_000
+        || !(0..=1_000_000).contains(&input.z_index)
+    {
+        return Err(AppError::Validation("研究板条目更新无效".to_string()));
+    }
     prepare_write(connection, paths)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     repository::update_item(&transaction, &input, &now_utc())?;
     transaction.commit()?;
-    repository::get_board(connection, &board_id)?
+    repository::get_board(connection, &item_board_id)?
         .items
         .into_iter()
         .find(|item| item.id == input.id)
@@ -228,64 +252,101 @@ pub fn deliver_source(
         )));
     }
 
-    let target_item_id = if let Some(target_item_id) = input.target_item_id.as_deref() {
-        let target_matches: bool = connection.query_row(
-            "SELECT EXISTS(
-               SELECT 1 FROM research_board_items
-               WHERE id = ?1 AND board_id = ?2 AND item_type = 'paper' AND ref_id = ?3
-             )",
-            params![target_item_id, input.board_id, input.paper_id],
-            |row| row.get(0),
-        )?;
-        if !target_matches {
+    let parent_item = if let Some(target_item_id) = input.target_item_id.as_deref() {
+        let target = board.items.iter().find(|item| {
+            item.id == target_item_id
+                && item.item_type == "paper"
+                && item.ref_id.as_deref() == Some(input.paper_id.as_str())
+        });
+        if target.is_none() {
             return Err(AppError::Validation(
-                "只能附加到当前研究板中对应的文献卡".to_string(),
+                "只能投送到当前研究板中对应的文献卡".to_string(),
             ));
         }
-        target_item_id.to_string()
+        target
     } else {
-        Uuid::new_v4().to_string()
+        board.items.iter().find(|item| {
+            item.item_type == "paper" && item.ref_id.as_deref() == Some(input.paper_id.as_str())
+        })
     };
+
+    let child_item_id = Uuid::new_v4().to_string();
+    let (parent_item_id, layout_mode, dock_order, x, y, width, height) =
+        if let Some(parent) = parent_item {
+            let mut children = board
+                .items
+                .iter()
+                .filter(|item| {
+                    item.parent_item_id.as_deref() == Some(parent.id.as_str())
+                        && item.layout_mode == "docked"
+                })
+                .collect::<Vec<_>>();
+            children.sort_by_key(|item| item.dock_order);
+            let next_order = children
+                .iter()
+                .map(|item| item.dock_order)
+                .max()
+                .unwrap_or(-1)
+                + 1;
+            let next_y = parent.y
+                + parent.height
+                + 16.0
+                + children.iter().map(|item| item.height + 12.0).sum::<f64>();
+            (
+                Some(parent.id.as_str()),
+                "docked",
+                next_order,
+                parent.x,
+                next_y,
+                parent.width.max(220.0),
+                118.0,
+            )
+        } else {
+            (None, "free", 0, input.x, input.y, 300.0, 150.0)
+        };
 
     prepare_write(connection, paths)?;
     let now = now_utc();
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if input.target_item_id.is_none() {
-        let z_index = board
-            .items
-            .iter()
-            .map(|item| item.z_index)
-            .max()
-            .unwrap_or(0)
-            + 1;
-        repository::insert_item(
-            &transaction,
-            &target_item_id,
-            &input.board_id,
-            "text",
-            None,
-            None,
-            &option.title,
-            "",
-            input.x,
-            input.y,
-            320.0,
-            190.0,
-            z_index,
-            &now,
-        )?;
-    }
-    let sort_order = repository::next_item_source_sort_order(&transaction, &target_item_id)?;
+    let z_index = board
+        .items
+        .iter()
+        .map(|item| item.z_index)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    repository::insert_item(
+        &transaction,
+        &child_item_id,
+        &input.board_id,
+        "text",
+        None,
+        None,
+        "",
+        "",
+        &option.title,
+        "",
+        x,
+        y,
+        width,
+        height,
+        z_index,
+        parent_item_id,
+        layout_mode,
+        dock_order,
+        &now,
+    )?;
     repository::insert_item_source(
         &transaction,
         &Uuid::new_v4().to_string(),
         &input.board_id,
-        &target_item_id,
+        &child_item_id,
         &input.source_type,
         &input.source_id,
+        &option.source_kind,
         &option.title,
         &option.body_md,
-        sort_order,
+        0,
         &now,
     )?;
     transaction.execute(
@@ -340,6 +401,29 @@ pub fn freeze_source(
         &snapshot_body_md,
         &now_utc(),
     )?;
+    transaction.commit()?;
+    repository::get_item_source(connection, &input.id)
+}
+
+pub fn update_source_display(
+    connection: &mut Connection,
+    paths: &DataPaths,
+    mut input: UpdateResearchBoardSourceInput,
+) -> Result<ResearchBoardItemSource, AppError> {
+    if input.title.chars().count() > 240
+        || input.body_md.chars().count() > 20_000
+        || !(0..=100_000).contains(&input.sort_order)
+    {
+        return Err(AppError::Validation(
+            "研究板展示片段的标题、内容或顺序无效".to_string(),
+        ));
+    }
+    repository::get_item_source(connection, &input.id)?;
+    input.title = input.title.trim().to_string();
+    input.body_md = input.body_md.trim().to_string();
+    prepare_write(connection, paths)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repository::update_item_source_display(&transaction, &input, &now_utc())?;
     transaction.commit()?;
     repository::get_item_source(connection, &input.id)
 }
@@ -604,11 +688,56 @@ pub fn get_asset_bytes(
     })
 }
 
+pub fn open_resource(resource_kind: &str, resource_uri: &str) -> Result<(), AppError> {
+    validate_resource(resource_kind, resource_uri)?;
+    if resource_kind == "file" && !Path::new(resource_uri).exists() {
+        return Err(AppError::NotFound(format!("本地文件 {resource_uri}")));
+    }
+    launch_resource(resource_uri)
+}
+
+#[cfg(target_os = "windows")]
+fn launch_resource(resource_uri: &str) -> Result<(), AppError> {
+    let target = HSTRING::from(resource_uri);
+    let result = unsafe { ShellExecuteW(None, None, &target, None, None, SW_SHOWNORMAL) };
+    let status = result.0 as isize;
+    if status <= 32 {
+        return Err(AppError::Io {
+            context: "无法打开研究板资源".to_string(),
+            source: std::io::Error::other(format!("Windows ShellExecuteW 返回状态 {status}")),
+        });
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn launch_resource(resource_uri: &str) -> Result<(), AppError> {
+    let launcher = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    Command::new(launcher)
+        .arg(resource_uri)
+        .spawn()
+        .map_err(|source| AppError::Io {
+            context: "无法打开研究板资源".to_string(),
+            source,
+        })?;
+    Ok(())
+}
+
 fn validate_item_reference(
     connection: &Connection,
     project_id: &str,
     input: &CreateResearchBoardItemInput,
 ) -> Result<(), AppError> {
+    validate_resource(&input.resource_kind, &input.resource_uri)?;
+    if input.item_type != "text" && !input.resource_kind.is_empty() {
+        return Err(AppError::Validation(
+            "只有研究资源卡可以使用链接或本地文件".to_string(),
+        ));
+    }
     match input.item_type.as_str() {
         "paper" => {
             let Some(ref_id) = input.ref_id.as_deref() else {
@@ -657,6 +786,32 @@ fn validate_item_reference(
         _ => {}
     }
     Ok(())
+}
+
+fn validate_resource(resource_kind: &str, resource_uri: &str) -> Result<(), AppError> {
+    match resource_kind {
+        "" if resource_uri.trim().is_empty() => Ok(()),
+        "link" if resource_uri.starts_with("https://") || resource_uri.starts_with("http://") => {
+            if resource_uri.chars().count() > 4_096 {
+                Err(AppError::Validation("链接地址过长".to_string()))
+            } else {
+                Ok(())
+            }
+        }
+        "file"
+            if Path::new(resource_uri).is_absolute() && resource_uri.chars().count() <= 4_096 =>
+        {
+            Ok(())
+        }
+        "" => Err(AppError::Validation("研究资源地址缺少类型".to_string())),
+        "link" => Err(AppError::Validation(
+            "研究板链接只支持 http:// 或 https:// 地址".to_string(),
+        )),
+        "file" => Err(AppError::Validation(
+            "本地文件引用必须使用绝对路径".to_string(),
+        )),
+        _ => Err(AppError::Validation("未知的研究板资源类型".to_string())),
+    }
 }
 
 fn validate_board_scope(
@@ -728,12 +883,17 @@ fn insert_template_items(
             "section",
             None,
             None,
+            "",
+            "",
             title,
             "",
             *x,
             *y,
             *width,
             *height,
+            0,
+            None,
+            "free",
             0,
             now,
         )?;
@@ -752,6 +912,38 @@ fn validate_geometry(x: f64, y: f64, width: f64, height: f64) -> Result<(), AppE
         || !(60.0..=3_000.0).contains(&height)
     {
         return Err(AppError::Validation("研究板条目位置或尺寸无效".to_string()));
+    }
+    Ok(())
+}
+
+fn validate_layout(
+    connection: &Connection,
+    board_id: &str,
+    parent_item_id: Option<&str>,
+    layout_mode: &str,
+) -> Result<(), AppError> {
+    if !matches!(layout_mode, "free" | "docked") {
+        return Err(AppError::Validation("未知的研究板排布方式".to_string()));
+    }
+    if layout_mode == "docked" && parent_item_id.is_none() {
+        return Err(AppError::Validation(
+            "挂载内容卡必须指定所属文献".to_string(),
+        ));
+    }
+    if let Some(parent_item_id) = parent_item_id {
+        let valid_parent: bool = connection.query_row(
+            "SELECT EXISTS(
+               SELECT 1 FROM research_board_items
+               WHERE id = ?1 AND board_id = ?2 AND item_type = 'paper'
+             )",
+            params![parent_item_id, board_id],
+            |row| row.get(0),
+        )?;
+        if !valid_parent {
+            return Err(AppError::Validation(
+                "内容卡只能从属于当前研究板中的文献卡".to_string(),
+            ));
+        }
     }
     Ok(())
 }

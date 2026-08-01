@@ -265,13 +265,21 @@ async fn capture_excerpt(
     };
 
     let title = input
-        .page_label
+        .title
         .as_deref()
-        .filter(|page| !page.trim().is_empty())
-        .map_or_else(
-            || "Zotero 划线摘录".to_string(),
-            |page| format!("Zotero 划线 · 第 {page} 页"),
-        );
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            input
+                .page_label
+                .as_deref()
+                .filter(|page| !page.trim().is_empty())
+                .map_or_else(
+                    || "Zotero 划线摘录".to_string(),
+                    |page| format!("Zotero 划线 · 第 {page} 页"),
+                )
+        });
     let mut content = text
         .lines()
         .map(|line| format!("> {line}"))
@@ -642,13 +650,14 @@ mod tests {
     #[test]
     fn parses_excerpt_without_a_target_for_an_existing_paper() {
         let input = parse_json::<PluginExcerptInput>(
-            br#"{"itemKey":"ABCD1234","text":"excerpt","entryType":"conclusion","attachmentKey":"PDF00001","pageIndex":11}"#,
+            br#"{"itemKey":"ABCD1234","text":"excerpt","entryType":"conclusion","title":"\u81ea\u5b9a\u4e49\u6807\u9898","attachmentKey":"PDF00001","pageIndex":11}"#,
         )
         .expect("targetless excerpt should parse");
         assert_eq!(input.project_id, None);
         assert_eq!(input.module_id, None);
         assert_eq!(input.attachment_key.as_deref(), Some("PDF00001"));
         assert_eq!(input.page_index, Some(11));
+        assert_eq!(input.title.as_deref(), Some("自定义标题"));
     }
 
     #[test]

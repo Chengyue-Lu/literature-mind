@@ -1,7 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { LocalReferenceTargetType, StandaloneNoteTarget } from "../../types/knowledge";
+import type { KnowledgeEntryType, LocalReferenceTargetType, StandaloneNoteTarget } from "../../types/knowledge";
 import type {
   ResearchAsset,
   ResearchBoard,
@@ -12,6 +12,7 @@ import type {
   ResearchBoardTemplate,
 } from "../../types/board";
 import { toErrorMessage } from "../zotero/probeApi";
+import { knowledgeApi } from "../knowledge/knowledgeApi";
 import { boardApi } from "./boardApi";
 
 interface ResearchBoardWorkspaceProps {
@@ -20,6 +21,8 @@ interface ResearchBoardWorkspaceProps {
   moduleId: string | null;
   modules: Array<{ id: string; name: string }>;
   availableTargets: StandaloneNoteTarget[];
+  titleLanguage?: "english" | "chinese";
+  onTitleLanguageChange?: (language: "english" | "chinese") => void;
   onOpenReference: (targetType: LocalReferenceTargetType, targetRefId: string) => void;
   onNavigateUp?: () => void;
 }
@@ -52,6 +55,102 @@ const ITEM_TYPE_LABELS: Record<ResearchBoardItem["itemType"], string> = {
 const BOARD_WIDTH = 4200;
 const BOARD_HEIGHT = 3000;
 const SUPPORTED_IMAGE_EXTENSIONS = /\.(png|jpe?g|webp)$/i;
+const DOCK_GAP = 12;
+const DOCK_TOP_GAP = 16;
+const DETACH_THRESHOLD_PX = 42;
+
+const SOURCE_KIND_LABELS: Record<ResearchBoardItem["sources"][number]["sourceKind"], string> = {
+  conclusion: "核心结论",
+  reference_idea: "参考思想",
+  method: "方法",
+  data: "数据与证据",
+  limitation: "局限与待解决问题",
+  question: "研究问题",
+  paper_note: "论文笔记",
+};
+
+const CONTENT_CREATION_TYPES: Array<{ value: KnowledgeEntryType | "paper_note"; label: string }> = [
+  { value: "conclusion", label: "核心结论" },
+  { value: "reference_idea", label: "参考思想" },
+  { value: "method", label: "方法" },
+  { value: "data", label: "数据与证据" },
+  { value: "limitation", label: "局限与待解决问题" },
+  { value: "question", label: "研究问题" },
+  { value: "paper_note", label: "论文笔记" },
+];
+
+interface BoardEdgeGeometry {
+  path: string;
+  labelX: number;
+  labelY: number;
+}
+
+function boardEdgeGeometry(source: ResearchBoardItem, target: ResearchBoardItem): BoardEdgeGeometry {
+  const sourceCenter = { x: source.x + source.width / 2, y: source.y + source.height / 2 };
+  const targetCenter = { x: target.x + target.width / 2, y: target.y + target.height / 2 };
+  const dx = targetCenter.x - sourceCenter.x;
+  const dy = targetCenter.y - sourceCenter.y;
+  let start = sourceCenter;
+  let end = targetCenter;
+  let control1 = sourceCenter;
+  let control2 = targetCenter;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    const direction = dx >= 0 ? 1 : -1;
+    start = { x: sourceCenter.x + direction * source.width / 2, y: sourceCenter.y };
+    end = { x: targetCenter.x - direction * target.width / 2, y: targetCenter.y };
+    const bend = Math.max(54, Math.abs(end.x - start.x) * .42);
+    control1 = { x: start.x + direction * bend, y: start.y };
+    control2 = { x: end.x - direction * bend, y: end.y };
+  } else {
+    const direction = dy >= 0 ? 1 : -1;
+    start = { x: sourceCenter.x, y: sourceCenter.y + direction * source.height / 2 };
+    end = { x: targetCenter.x, y: targetCenter.y - direction * target.height / 2 };
+    const bend = Math.max(54, Math.abs(end.y - start.y) * .42);
+    control1 = { x: start.x, y: start.y + direction * bend };
+    control2 = { x: end.x, y: end.y - direction * bend };
+  }
+  return {
+    path: `M ${start.x} ${start.y} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${end.x} ${end.y}`,
+    labelX: (start.x + 3 * control1.x + 3 * control2.x + end.x) / 8,
+    labelY: (start.y + 3 * control1.y + 3 * control2.y + end.y) / 8,
+  };
+}
+
+function intersects(a: Pick<ResearchBoardItem, "x" | "y" | "width" | "height">, b: Pick<ResearchBoardItem, "x" | "y" | "width" | "height">, padding = 0) {
+  return a.x < b.x + b.width + padding
+    && a.x + a.width + padding > b.x
+    && a.y < b.y + b.height + padding
+    && a.y + a.height + padding > b.y;
+}
+
+export function layoutDockedBoardItems(items: ResearchBoardItem[]): ResearchBoardItem[] {
+  const rendered = items.map((item) => ({ ...item }));
+  const renderedById = new Map(rendered.map((item) => [item.id, item]));
+  const rawById = new Map(items.map((item) => [item.id, item]));
+  for (const parent of rendered.filter((item) => item.itemType === "paper")) {
+    const children = rendered
+      .filter((item) => item.parentItemId === parent.id && item.layoutMode === "docked")
+      .sort((a, b) => a.dockOrder - b.dockOrder || a.createdAt.localeCompare(b.createdAt));
+    let nextY = parent.y + parent.height + DOCK_TOP_GAP;
+    for (const child of children) {
+      child.x = parent.x + Math.max(0, (parent.width - child.width) / 2);
+      child.y = nextY;
+      const obstacles = [...renderedById.values()].filter((candidate) => {
+        const raw = rawById.get(candidate.id);
+        return candidate.id !== parent.id
+          && candidate.id !== child.id
+          && !(raw?.parentItemId === parent.id && raw.layoutMode === "docked");
+      });
+      for (let attempt = 0; attempt < 24; attempt += 1) {
+        const collision = obstacles.find((candidate) => intersects(child, candidate, 10));
+        if (!collision) break;
+        child.y = collision.y + collision.height + DOCK_GAP;
+      }
+      nextY = child.y + child.height + DOCK_GAP;
+    }
+  }
+  return rendered;
+}
 
 function targetItemType(target: StandaloneNoteTarget): "paper" | "note" | "knowledge" | null {
   if (target.targetType === "standalone_note") return "note";
@@ -79,11 +178,12 @@ function isSupportedImage(file: File): boolean {
   return /^image\/(png|jpeg|webp)$/i.test(file.type) || SUPPORTED_IMAGE_EXTENSIONS.test(file.name);
 }
 
-export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modules, availableTargets, onOpenReference, onNavigateUp }: ResearchBoardWorkspaceProps) {
+export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modules, availableTargets, titleLanguage = "english", onTitleLanguageChange, onOpenReference, onNavigateUp }: ResearchBoardWorkspaceProps) {
   const [summaries, setSummaries] = useState<ResearchBoardSummary[]>([]);
   const [board, setBoard] = useState<ResearchBoard | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("新研究板");
@@ -104,12 +204,36 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
   const [draggingImages, setDraggingImages] = useState(false);
   const [imageFailures, setImageFailures] = useState<Record<string, string>>({});
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; itemId: string | null } | null>(null);
+  const [contentComposer, setContentComposer] = useState<{ paperItemId: string; kind: KnowledgeEntryType | "paper_note" } | null>(null);
+  const [contentTitle, setContentTitle] = useState("");
+  const [contentBody, setContentBody] = useState("");
+  const [dockPreviewParentId, setDockPreviewParentId] = useState<string | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const boardRef = useRef<ResearchBoard | null>(null);
   const assetUrlsRef = useRef(new Map<string, string>());
   const panDragRef = useRef<{ pointerId: number; startX: number; startY: number; panX: number; panY: number } | null>(null);
-  const itemDragRef = useRef<{ pointerId: number; id: string; startX: number; startY: number; x: number; y: number; moved: boolean } | null>(null);
-  const resizeRef = useRef<{ pointerId: number; id: string; startX: number; startY: number; width: number; height: number } | null>(null);
+  const itemDragRef = useRef<{
+    pointerId: number; id: string; startX: number; startY: number; x: number; y: number;
+    currentX: number; currentY: number; moved: boolean; startedDocked: boolean; detached: boolean;
+  } | null>(null);
+  const resizeRef = useRef<{
+    pointerId: number; id: string; startX: number; startY: number; width: number; height: number;
+    currentWidth: number; currentHeight: number;
+  } | null>(null);
+  const dockPreviewParentRef = useRef<string | null>(null);
   const lastPointerWorldRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => { boardRef.current = board; }, [board]);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest(".board-context-menu")) setContextMenu(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [contextMenu]);
 
   const showBoard = useCallback((loadedBoard: ResearchBoard) => {
     setBoard(loadedBoard);
@@ -121,6 +245,8 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
     setSelectedItemId(null);
     setConnectSourceId(null);
     setBoardSettingsOpen(true);
+    setContextMenu(null);
+    setContentComposer(null);
   }, []);
 
   const reloadSummaries = useCallback(async (preferId?: string) => {
@@ -161,21 +287,26 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
 
   useEffect(() => {
     if (!board) return;
-    setStatus("保存视野中…");
     const timer = window.setTimeout(() => {
       void boardApi.saveViewport(board.id, pan.x, pan.y, zoom)
-        .then(() => setStatus("研究板已保存"))
         .catch((reason) => setError(toErrorMessage(reason)));
     }, 450);
     return () => window.clearTimeout(timer);
   }, [board?.id, pan.x, pan.y, zoom]);
 
+  const displayItems = useMemo(() => layoutDockedBoardItems(board?.items ?? []), [board?.items]);
+  const displayItemsById = useMemo(() => new Map(displayItems.map((item) => [item.id, item])), [displayItems]);
   const selectedItem = useMemo(() => board?.items.find((item) => item.id === selectedItemId) ?? null, [board, selectedItemId]);
+  const selectedDisplayItem = selectedItemId ? displayItemsById.get(selectedItemId) ?? null : null;
   const boardModuleName = board?.moduleId ? modules.find((module) => module.id === board.moduleId)?.name ?? "模块已移除" : "整个项目";
   const targetResults = useMemo(() => {
     const query = pickerQuery.trim().toLocaleLowerCase();
     return availableTargets.filter((target) => targetItemType(target) && (!query || `${target.label} ${target.groupLabel}`.toLocaleLowerCase().includes(query))).slice(0, 100);
   }, [availableTargets, pickerQuery]);
+
+  const paperTargetById = useMemo(() => new Map(
+    availableTargets.filter((target) => target.targetType === "paper").map((target) => [target.targetRefId, target]),
+  ), [availableTargets]);
 
   useEffect(() => {
     if (selectedItem?.itemType !== "paper" || !selectedItem.refId) {
@@ -198,6 +329,35 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
   };
 
   const insertionPoint = () => lastPointerWorldRef.current ?? worldCenter();
+
+  const centerOnItem = (item: ResearchBoardItem) => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    setPan({
+      x: (rect?.width ?? 900) / 2 - (item.x + item.width / 2) * zoom,
+      y: (rect?.height ?? 650) / 2 - (item.y + item.height / 2) * zoom,
+    });
+  };
+
+  const paperSourceTitle = (item: ResearchBoardItem) => {
+    const target = item.refId ? paperTargetById.get(item.refId) : null;
+    if (titleLanguage === "chinese" && target?.translatedLabel?.trim()) return target.translatedLabel.trim();
+    return item.referenceTitle?.trim() || target?.label.trim() || "未命名文献";
+  };
+
+  const customItemTitle = (item: ResearchBoardItem) => {
+    const title = item.title.trim();
+    return title && title !== item.referenceTitle?.trim() ? title : "";
+  };
+
+  const itemHeading = (item: ResearchBoardItem) => item.sources[0]?.title || (item.itemType === "paper"
+    ? customItemTitle(item) || paperSourceTitle(item)
+    : item.referenceTitle || item.title || "未命名");
+
+  const itemTypeLabel = (item: ResearchBoardItem) => item.sources[0]
+    ? SOURCE_KIND_LABELS[item.sources[0].sourceKind]
+    : item.resourceKind === "link"
+    ? "网页链接"
+    : item.resourceKind === "file" ? "本地文件" : ITEM_TYPE_LABELS[item.itemType];
 
   const pointFromClient = (clientX: number, clientY: number) => {
     const rect = viewportRef.current?.getBoundingClientRect();
@@ -262,14 +422,27 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
     if (!board) return;
     const itemType = targetItemType(target);
     if (!itemType) return;
+    const existing = board.items.find((item) => item.itemType === itemType && item.refId === target.targetRefId);
+    if (existing) {
+      setSelectedItemId(existing.id);
+      setBoardSettingsOpen(false);
+      setInspectorCollapsed(false);
+      setPickerOpen(false);
+      setAddMenuOpen(false);
+      centerOnItem(existing);
+      setStatus("该研究对象已在研究板中，已定位到现有卡片");
+      setError("");
+      return;
+    }
     const center = worldCenter();
     try {
       await appendItem({
         boardId: board.id, itemType, refId: target.targetRefId, assetId: null,
-        title: target.label, bodyMd: target.groupLabel, x: center.x, y: center.y,
+        title: itemType === "paper" ? "" : target.label, bodyMd: target.groupLabel, x: center.x, y: center.y,
         width: itemType === "paper" ? 300 : 270, height: itemType === "paper" ? 158 : 142,
       });
       setPickerOpen(false);
+      setAddMenuOpen(false);
       setError("");
     } catch (reason) { setError(toErrorMessage(reason)); }
   };
@@ -279,6 +452,7 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
     const center = worldCenter();
     try {
       await appendItem({ boardId: board.id, itemType: "text", refId: null, assetId: null, title: "临时想法", bodyMd: "双击或在右侧编辑", x: center.x, y: center.y, width: 260, height: 140 });
+      setAddMenuOpen(false);
     } catch (reason) { setError(toErrorMessage(reason)); }
   };
 
@@ -326,6 +500,67 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
       const path = typeof selected === "string" ? selected : Array.isArray(selected) ? selected[0] : null;
       if (!path) return;
       await addImageAsset(await boardApi.importAssetFromPath(path));
+      setAddMenuOpen(false);
+    } catch (reason) { setError(toErrorMessage(reason)); }
+  };
+
+  const appendLink = async (raw: string, requestedTitle?: string) => {
+    if (!board) return;
+    let parsed: URL;
+    try {
+      parsed = new URL(raw.trim());
+      if (!(["http:", "https:"] as string[]).includes(parsed.protocol)) throw new Error("unsupported protocol");
+    } catch {
+      setError("请输入有效的 http:// 或 https:// 链接");
+      return;
+    }
+    const title = requestedTitle ?? parsed.hostname;
+    const center = insertionPoint();
+    try {
+      await appendItem({
+        boardId: board.id, itemType: "text", refId: null, assetId: null,
+        resourceKind: "link", resourceUri: parsed.toString(), title: title.trim() || parsed.hostname,
+        bodyMd: parsed.toString(), x: center.x, y: center.y, width: 300, height: 138,
+      });
+      setAddMenuOpen(false);
+    } catch (reason) { setError(toErrorMessage(reason)); }
+  };
+
+  const addLink = async () => {
+    const raw = window.prompt("输入网页链接（http:// 或 https://）", "https://");
+    if (!raw?.trim()) return;
+    let suggested = "网页链接";
+    try { suggested = new URL(raw.trim()).hostname || suggested; } catch { /* validation is handled by appendLink */ }
+    const title = window.prompt("链接标题", suggested) ?? suggested;
+    await appendLink(raw, title);
+  };
+
+  const addFileReference = async () => {
+    if (!board) return;
+    try {
+      const selected = await open({ multiple: false });
+      const path = typeof selected === "string" ? selected : Array.isArray(selected) ? selected[0] : null;
+      if (!path) return;
+      const center = insertionPoint();
+      const fileName = path.split(/[\\/]/).filter(Boolean).at(-1) || "本地文件";
+      await appendItem({
+        boardId: board.id, itemType: "text", refId: null, assetId: null,
+        resourceKind: "file", resourceUri: path, title: fileName, bodyMd: path,
+        x: center.x, y: center.y, width: 300, height: 138,
+      });
+      setAddMenuOpen(false);
+    } catch (reason) { setError(toErrorMessage(reason)); }
+  };
+
+  const addSection = async () => {
+    if (!board) return;
+    const center = insertionPoint();
+    try {
+      await appendItem({
+        boardId: board.id, itemType: "section", refId: null, assetId: null,
+        title: "研究分区", bodyMd: "", x: center.x, y: center.y, width: 520, height: 340,
+      });
+      setAddMenuOpen(false);
     } catch (reason) { setError(toErrorMessage(reason)); }
   };
 
@@ -345,7 +580,8 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
     const text = event.clipboardData.getData("text/plain");
     if (!text.trim()) return;
     event.preventDefault();
-    await addPastedText(text);
+    if (/^https?:\/\/\S+$/i.test(text.trim())) await appendLink(text.trim());
+    else await addPastedText(text);
   };
 
   const dropImages = async (event: React.DragEvent<HTMLDivElement>) => {
@@ -407,9 +643,76 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
         y: selectedItem.y,
       });
       setBoard(updated);
-      setStatus("内容已附加到文献卡");
+      const created = updated.items.find((item) => item.sources.some((source) => source.sourceId === option.sourceId));
+      if (created) setSelectedItemId(created.id);
+      setStatus("内容卡已挂载到文献下方");
       setError("");
     } catch (reason) { setError(toErrorMessage(reason)); }
+  };
+
+  const openContentComposer = (paperItemId: string, kind: KnowledgeEntryType | "paper_note") => {
+    setContentComposer({ paperItemId, kind });
+    setContentTitle(SOURCE_KIND_LABELS[kind]);
+    setContentBody("");
+    setContextMenu(null);
+  };
+
+  const createChildContent = async () => {
+    if (!board || !contentComposer || !contentBody.trim()) return;
+    const paper = board.items.find((item) => item.id === contentComposer.paperItemId && item.itemType === "paper");
+    if (!paper?.refId) return;
+    try {
+      setStatus("创建论文条目中…");
+      const source = contentComposer.kind === "paper_note"
+        ? await knowledgeApi.createNote(paper.refId, null, contentTitle.trim() || "论文笔记", contentBody.trim())
+        : await knowledgeApi.createEntry(paper.refId, contentComposer.kind, contentTitle.trim(), contentBody.trim());
+      const updated = await boardApi.deliverSource({
+        boardId: board.id,
+        paperId: paper.refId,
+        sourceType: contentComposer.kind === "paper_note" ? "paper_note" : "knowledge",
+        sourceId: source.id,
+        targetItemId: paper.id,
+        x: paper.x,
+        y: paper.y + paper.height + DOCK_TOP_GAP,
+      });
+      setBoard(updated);
+      const created = updated.items.find((item) => item.sources.some((candidate) => candidate.sourceId === source.id));
+      setSelectedItemId(created?.id ?? paper.id);
+      setBoardSettingsOpen(false);
+      setContentComposer(null);
+      setContentTitle("");
+      setContentBody("");
+      setStatus("条目已同步到论文并挂载到研究板");
+      setError("");
+      await reloadSummaryCounts();
+    } catch (reason) { setError(toErrorMessage(reason)); }
+  };
+
+  const setContentLayout = async (item: ResearchBoardItem, layoutMode: "free" | "docked") => {
+    if (!board || !item.parentItemId) return;
+    const shown = displayItemsById.get(item.id) ?? item;
+    const dockOrder = layoutMode === "docked"
+      ? Math.max(-1, ...board.items.filter((candidate) => candidate.parentItemId === item.parentItemId && candidate.layoutMode === "docked" && candidate.id !== item.id).map((candidate) => candidate.dockOrder)) + 1
+      : item.dockOrder;
+    const updated = { ...item, x: shown.x, y: shown.y, layoutMode, dockOrder };
+    setBoard((current) => current ? { ...current, items: current.items.map((candidate) => candidate.id === item.id ? updated : candidate) } : current);
+    setContextMenu(null);
+    await saveItem(updated);
+    setStatus(layoutMode === "docked" ? "内容卡已重新挂载" : "内容卡已切换为自由排布");
+  };
+
+  const dockZoneContains = (item: ResearchBoardItem, x: number, y: number) => {
+    if (!item.parentItemId) return false;
+    const parent = displayItemsById.get(item.parentItemId);
+    if (!parent) return false;
+    const siblings = displayItems.filter((candidate) => candidate.parentItemId === parent.id && candidate.layoutMode === "docked");
+    const bottom = Math.max(parent.y + parent.height, ...siblings.map((candidate) => candidate.y + candidate.height));
+    const centerX = x + item.width / 2;
+    const centerY = y + Math.min(item.height / 2, 54);
+    return centerX >= parent.x - 64
+      && centerX <= parent.x + parent.width + 64
+      && centerY >= parent.y + parent.height - 18
+      && centerY <= bottom + 96;
   };
 
   const toggleSourceSnapshot = async (sourceId: string, isFrozen: boolean) => {
@@ -427,17 +730,33 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
     } catch (reason) { setError(toErrorMessage(reason)); }
   };
 
-  const removeItemSource = async (sourceId: string) => {
-    if (!board || !window.confirm("从研究板移除此内容引用？论文工作台中的原内容不会被删除。")) return;
+  const patchSource = (sourceId: string, patch: Partial<ResearchBoardItem["sources"][number]>) => {
+    setBoard((current) => current ? {
+      ...current,
+      items: current.items.map((item) => ({
+        ...item,
+        sources: item.sources.map((source) => source.id === sourceId ? {
+          ...source,
+          ...patch,
+          isFrozen: true,
+        } : source),
+      })),
+    } : current);
+  };
+
+  const saveSourceDisplay = async (sourceId: string) => {
+    const source = board?.items.flatMap((item) => item.sources).find((candidate) => candidate.id === sourceId);
+    if (!source) return;
     try {
-      await boardApi.deleteSource(sourceId);
-      const updated = await boardApi.getBoard(board.id);
-      setBoard(updated);
-      if (!updated.items.some((item) => item.id === selectedItemId)) {
-        setSelectedItemId(null);
-        setBoardSettingsOpen(true);
-      }
-      await reloadSummaryCounts();
+      const saved = await boardApi.updateSource(source);
+      setBoard((current) => current ? {
+        ...current,
+        items: current.items.map((item) => ({
+          ...item,
+          sources: item.sources.map((candidate) => candidate.id === saved.id ? saved : candidate),
+        })),
+      } : current);
+      setStatus("研究板展示内容已保存");
     } catch (reason) { setError(toErrorMessage(reason)); }
   };
 
@@ -457,26 +776,33 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
   };
 
   const fitBoard = () => {
-    if (!board?.items.length) { setPan({ x: 30, y: 30 }); setZoom(1); return; }
+    if (!displayItems.length) { setPan({ x: 30, y: 30 }); setZoom(1); return; }
     const rect = viewportRef.current?.getBoundingClientRect();
-    const minX = Math.min(...board.items.map((item) => item.x));
-    const minY = Math.min(...board.items.map((item) => item.y));
-    const maxX = Math.max(...board.items.map((item) => item.x + item.width));
-    const maxY = Math.max(...board.items.map((item) => item.y + item.height));
+    const minX = Math.min(...displayItems.map((item) => item.x));
+    const minY = Math.min(...displayItems.map((item) => item.y));
+    const maxX = Math.max(...displayItems.map((item) => item.x + item.width));
+    const maxY = Math.max(...displayItems.map((item) => item.y + item.height));
     const nextZoom = Math.max(.2, Math.min(1.25, Math.min(((rect?.width ?? 900) - 80) / Math.max(1, maxX - minX), ((rect?.height ?? 650) - 80) / Math.max(1, maxY - minY))));
     setZoom(nextZoom);
     setPan({ x: 40 - minX * nextZoom, y: 40 - minY * nextZoom });
   };
 
-  const edgeLines = useMemo(() => {
+  const edgePaths = useMemo(() => {
     if (!board) return [];
-    const items = new Map(board.items.map((item) => [item.id, item]));
+    const items = new Map(displayItems.map((item) => [item.id, item]));
     return board.edges.flatMap((edge) => {
       const source = items.get(edge.sourceItemId);
       const target = items.get(edge.targetItemId);
-      return source && target ? [{ edge, x1: source.x + source.width / 2, y1: source.y + source.height / 2, x2: target.x + target.width / 2, y2: target.y + target.height / 2 }] : [];
+      return source && target ? [{ edge, geometry: boardEdgeGeometry(source, target) }] : [];
     });
-  }, [board]);
+  }, [board, displayItems]);
+
+  const structuralPaths = useMemo(() => displayItems.flatMap((item) => {
+    if (!item.parentItemId || item.layoutMode !== "free") return [];
+    const parent = displayItemsById.get(item.parentItemId);
+    return parent ? [{ item, geometry: boardEdgeGeometry(parent, item) }] : [];
+  }), [displayItems, displayItemsById]);
+  const contextItem = contextMenu?.itemId ? displayItemsById.get(contextMenu.itemId) ?? null : null;
 
   if (createOpen || !board) {
     return <section className="research-board-empty">
@@ -502,9 +828,7 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
       <div className="board-context-badge" title={`项目：${projectName} / 范围：${boardModuleName}`}><span>项目</span><strong>{projectName}</strong><i>／ {boardModuleName}</i></div>
       <button className={boardSettingsOpen || !selectedItem ? "is-active" : "secondary"} type="button" onClick={() => { setBoardSettingsOpen(true); setSelectedItemId(null); setInspectorCollapsed(false); }}>研究板设置</button>
       <button className="secondary" type="button" onClick={() => { setNewName("新研究板"); setNewModuleId(moduleId); setCreateOpen(true); }}>+ 新研究板</button>
-      <button type="button" onClick={() => setPickerOpen((current) => !current)}>放入研究对象</button>
-      <button className="secondary" type="button" onClick={() => void addText()}>+ 文本</button>
-      <button className="secondary" type="button" onClick={() => void chooseImage()}>+ 图片</button>
+      <button className={addMenuOpen ? "is-active" : "secondary"} type="button" onClick={() => { setAddMenuOpen((current) => !current); setPickerOpen(false); }}>+ 添加</button>
       <button className={connectSourceId ? "is-active" : "secondary"} type="button" onClick={() => {
         if (connectSourceId) {
           setConnectSourceId(null);
@@ -519,11 +843,13 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
       }}>连接{connectSourceId ? "：选择目标" : ""}</button>
       <select aria-label="连接类型" value={relationType} onChange={(event) => setRelationType(event.target.value as ResearchBoardRelationType)}>{(Object.entries(RELATION_LABELS) as [ResearchBoardRelationType, string][]).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
       <span className="board-toolbar-spacer" />
+      <div className="board-language-toggle" role="group" aria-label="文献标题语言"><button className={titleLanguage === "chinese" ? "is-active" : "secondary"} type="button" onClick={() => onTitleLanguageChange?.("chinese")}>中</button><button className={titleLanguage === "english" ? "is-active" : "secondary"} type="button" onClick={() => onTitleLanguageChange?.("english")}>EN</button></div>
       <button className="secondary" type="button" onClick={() => setZoom((current) => Math.max(.2, current - .12))}>−</button><span>{Math.round(zoom * 100)}%</span><button className="secondary" type="button" onClick={() => setZoom((current) => Math.min(3, current + .12))}>+</button>
       <button className="secondary" type="button" onClick={fitBoard}>适应内容</button>
       <button className={inspectorCollapsed ? "secondary" : "is-active"} type="button" aria-pressed={!inspectorCollapsed} onClick={() => setInspectorCollapsed((current) => !current)}>侧栏</button>
       <small>{status}</small>
-      {pickerOpen ? <div className="board-object-picker"><input autoFocus type="search" value={pickerQuery} placeholder="搜索当前项目文献、笔记或关键条目" onChange={(event) => setPickerQuery(event.target.value)} /><div>{targetResults.map((target) => <button type="button" key={`${target.targetType}:${target.targetRefId}`} onClick={() => void addTarget(target)}><small>{target.groupLabel}</small><strong>{target.label}</strong></button>)}</div></div> : null}
+      {addMenuOpen ? <div className="board-add-menu" role="menu"><button type="button" onClick={() => { setPickerOpen(true); setAddMenuOpen(false); }}>研究对象<span>文献、笔记、关键条目</span></button><button type="button" onClick={() => void addText()}>文字<span>研究想法或临时段落</span></button><button type="button" onClick={() => void chooseImage()}>图片<span>复制到便携数据目录</span></button><button type="button" onClick={() => void addLink()}>网页链接<span>保存标题和 URL</span></button><button type="button" onClick={() => void addFileReference()}>本地文件<span>引用当前位置，不复制文件</span></button><button type="button" onClick={() => void addSection()}>分区<span>组织一组研究内容</span></button></div> : null}
+      {pickerOpen ? <div className="board-object-picker"><input autoFocus type="search" value={pickerQuery} placeholder="搜索当前项目文献、笔记或关键条目" onChange={(event) => setPickerQuery(event.target.value)} /><div>{targetResults.map((target) => <button type="button" key={`${target.targetType}:${target.targetRefId}`} onClick={() => void addTarget(target)}><small>{target.groupLabel}</small><strong>{titleLanguage === "chinese" && target.translatedLabel?.trim() ? target.translatedLabel : target.label}</strong></button>)}</div></div> : null}
     </header>
     {error ? <div className="workspace-error board-workspace-error">{error}</div> : null}
     <div className={`research-board-body${inspectorCollapsed ? " is-inspector-collapsed" : ""}`}>
@@ -544,10 +870,24 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingImages(false);
         }}
         onDrop={(event) => void dropImages(event)}
+        onContextMenu={(event) => {
+          const target = event.target as Element;
+          if (!(event.target === event.currentTarget || target.classList.contains("research-board-world") || target.classList.contains("research-board-edges"))) return;
+          event.preventDefault();
+          const rect = event.currentTarget.getBoundingClientRect();
+          lastPointerWorldRef.current = pointFromClient(event.clientX, event.clientY);
+          setContextMenu({
+            x: Math.max(8, Math.min(event.clientX - rect.left, rect.width - 250)),
+            y: Math.max(8, Math.min(event.clientY - rect.top, rect.height - 430)),
+            itemId: null,
+          });
+        }}
         onKeyDown={(event) => {
           if (isEditingTarget(event.target)) return;
           if (event.key === "Escape") {
             event.preventDefault();
+            if (contextMenu) { setContextMenu(null); return; }
+            if (addMenuOpen) { setAddMenuOpen(false); return; }
             if (pickerOpen) { setPickerOpen(false); return; }
             if (connectSourceId) { setConnectSourceId(null); return; }
             if (selectedItemId) {
@@ -580,6 +920,9 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
           event.currentTarget.focus();
           setSelectedItemId(null);
           setBoardSettingsOpen(true);
+          setAddMenuOpen(false);
+          setPickerOpen(false);
+          setContextMenu(null);
           panDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, panX: pan.x, panY: pan.y };
           event.currentTarget.setPointerCapture?.(event.pointerId);
         }}
@@ -601,35 +944,79 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
         <div className="research-board-world" style={{ width: BOARD_WIDTH, height: BOARD_HEIGHT, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
           <svg className="research-board-edges" viewBox={`0 0 ${BOARD_WIDTH} ${BOARD_HEIGHT}`}>
             <defs><marker id="board-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" /></marker></defs>
-            {edgeLines.map(({ edge, x1, y1, x2, y2 }) => <g key={edge.id} className={`is-${edge.relationType}`}><line x1={x1} y1={y1} x2={x2} y2={y2} markerEnd="url(#board-arrow)" /><text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 7}>{edge.label || RELATION_LABELS[edge.relationType]}</text></g>)}
+            {structuralPaths.map(({ item, geometry }) => <g key={`parent-${item.id}`} className="is-structural"><path d={geometry.path} /></g>)}
+            {edgePaths.map(({ edge, geometry }) => <g key={edge.id} className={`is-${edge.relationType}`}><path d={geometry.path} markerEnd="url(#board-arrow)" /><text x={geometry.labelX} y={geometry.labelY - 7}>{edge.label || RELATION_LABELS[edge.relationType]}</text></g>)}
           </svg>
-          {board.items.map((item) => <article
-            className={`research-board-item is-${item.itemType}${selectedItemId === item.id ? " is-selected" : ""}${connectSourceId === item.id ? " is-connect-source" : ""}${item.referenceMissing ? " is-reference-missing" : ""}`}
+          {displayItems.map((item) => <article
+            className={`research-board-item is-${item.itemType}${item.sources.length ? ` is-source-card is-source-${item.sources[0]?.sourceKind ?? "paper_note"}` : ""}${item.layoutMode === "docked" ? " is-docked" : ""}${item.resourceKind ? ` is-resource-${item.resourceKind}` : ""}${selectedItemId === item.id ? " is-selected" : ""}${connectSourceId === item.id ? " is-connect-source" : ""}${dockPreviewParentId === item.id ? " is-dock-target" : ""}${item.referenceMissing ? " is-reference-missing" : ""}`}
             key={item.id}
             style={{ left: item.x, top: item.y, width: item.width, height: item.height, zIndex: item.zIndex }}
-            onDoubleClick={() => { const type = targetReferenceType(item); if (type && item.refId && !item.referenceMissing) onOpenReference(type, item.refId); }}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              const rect = viewportRef.current?.getBoundingClientRect();
+              setSelectedItemId(item.id);
+              setBoardSettingsOpen(false);
+              setContextMenu({
+                x: Math.max(8, Math.min(event.clientX - (rect?.left ?? 0), (rect?.width ?? 800) - 250)),
+                y: Math.max(8, Math.min(event.clientY - (rect?.top ?? 0), (rect?.height ?? 600) - 430)),
+                itemId: item.id,
+              });
+            }}
+            onDoubleClick={() => {
+              if (item.resourceKind && item.resourceUri) {
+                void boardApi.openResource(item.resourceKind, item.resourceUri).catch((reason) => setError(toErrorMessage(reason)));
+                return;
+              }
+              const type = targetReferenceType(item);
+              if (type && item.refId && !item.referenceMissing) onOpenReference(type, item.refId);
+            }}
             onPointerDown={(event) => {
               if (event.button !== 0 || (event.target as HTMLElement).closest("button, input, textarea, .board-resize-handle")) return;
               event.stopPropagation();
               viewportRef.current?.focus();
               void selectOrConnect(item);
-              itemDragRef.current = { pointerId: event.pointerId, id: item.id, startX: event.clientX, startY: event.clientY, x: item.x, y: item.y, moved: false };
+              setContextMenu(null);
+              itemDragRef.current = {
+                pointerId: event.pointerId, id: item.id, startX: event.clientX, startY: event.clientY,
+                x: item.x, y: item.y, currentX: item.x, currentY: item.y, moved: false,
+                startedDocked: item.layoutMode === "docked", detached: false,
+              };
               event.currentTarget.setPointerCapture?.(event.pointerId);
             }}
             onPointerMove={(event) => {
               const drag = itemDragRef.current;
               if (!drag || drag.pointerId !== event.pointerId || drag.id !== item.id) return;
+              const screenDistance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
+              if (drag.startedDocked && !drag.detached && screenDistance < DETACH_THRESHOLD_PX) return;
+              if (drag.startedDocked) drag.detached = true;
               const x = drag.x + (event.clientX - drag.startX) / zoom;
               const y = drag.y + (event.clientY - drag.startY) / zoom;
-              drag.moved = drag.moved || Math.abs(x - drag.x) + Math.abs(y - drag.y) > 2;
-              setBoard((current) => current ? { ...current, items: current.items.map((candidate) => candidate.id === item.id ? { ...candidate, x, y } : candidate) } : current);
+              drag.currentX = x;
+              drag.currentY = y;
+              drag.moved = true;
+              const latest = boardRef.current?.items.find((candidate) => candidate.id === item.id) ?? item;
+              const nextMode = drag.detached ? "free" : latest.layoutMode;
+              setBoard((current) => current ? { ...current, items: current.items.map((candidate) => candidate.id === item.id ? { ...candidate, x, y, layoutMode: nextMode } : candidate) } : current);
+              const previewParentId = !drag.startedDocked && latest.parentItemId && dockZoneContains(latest, x, y) ? latest.parentItemId : null;
+              dockPreviewParentRef.current = previewParentId;
+              setDockPreviewParentId(previewParentId);
             }}
             onPointerUp={(event) => {
               const drag = itemDragRef.current;
               if (!drag || drag.pointerId !== event.pointerId || drag.id !== item.id) return;
               itemDragRef.current = null;
-              const latest = board.items.find((candidate) => candidate.id === item.id);
-              if (drag.moved && latest) void saveItem(latest);
+              const latest = boardRef.current?.items.find((candidate) => candidate.id === item.id) ?? item;
+              if (!drag.moved) return;
+              const shouldDock = !drag.startedDocked && Boolean(dockPreviewParentRef.current && latest.parentItemId === dockPreviewParentRef.current);
+              const dockOrder = shouldDock
+                ? Math.max(-1, ...(boardRef.current?.items ?? []).filter((candidate) => candidate.parentItemId === latest.parentItemId && candidate.layoutMode === "docked" && candidate.id !== latest.id).map((candidate) => candidate.dockOrder)) + 1
+                : latest.dockOrder;
+              const saved = { ...latest, x: drag.currentX, y: drag.currentY, layoutMode: shouldDock ? "docked" as const : "free" as const, dockOrder };
+              setDockPreviewParentId(null);
+              dockPreviewParentRef.current = null;
+              setBoard((current) => current ? { ...current, items: current.items.map((candidate) => candidate.id === saved.id ? saved : candidate) } : current);
+              void saveItem(saved);
             }}
           >
             {item.itemType === "image" && item.assetId ? <div className="board-image-frame">
@@ -642,43 +1029,88 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
               <span title={item.title}>{item.title || "研究图片"}</span>
             </div> : <>
               <header>
-                <div className="board-item-meta"><small>{ITEM_TYPE_LABELS[item.itemType]}{item.sources.some((source) => source.isFrozen) ? " · 快照" : ""}{item.referenceMissing ? " · 来源失效" : ""}</small>{item.sources.length ? <span>{item.sources.length} 条内容</span> : null}</div>
-                <strong title={item.referenceTitle || item.title || "未命名"}>{item.referenceTitle || item.title || "未命名"}</strong>
+                <div className="board-item-meta"><small>{itemTypeLabel(item)}{item.referenceMissing ? " · 来源失效" : ""}</small>{item.sources[0] ? <span>{item.sources[0].isFrozen ? "板内快照" : "跟随论文"}</span> : null}</div>
+                <strong title={itemHeading(item)}>{itemHeading(item)}</strong>
+                {item.itemType === "paper" && customItemTitle(item) && customItemTitle(item) !== paperSourceTitle(item) ? <span className="board-paper-source-title">{paperSourceTitle(item)}</span> : null}
               </header>
-              {item.sources.length ? <div className="board-item-sources">{item.sources.map((source) => <section className={source.isMissing ? "is-missing" : ""} key={source.id}><span>{source.sourceType === "knowledge" ? "关键条目" : "论文笔记"}{source.isFrozen ? " · 快照" : " · 跟随来源"}{source.isMissing ? " · 来源失效" : ""}</span><strong>{source.title || "未命名内容"}</strong><p>{source.bodyMd || "暂无正文"}</p></section>)}</div> : <p>{item.referenceBodyMd || item.bodyMd || (item.itemType === "section" ? "拖入卡片到此分区" : item.referenceMissing ? "原始对象已删除；卡片保留以便诊断。" : "双击打开来源")}</p>}
+              {item.resourceKind ? <div className="board-resource-content"><span aria-hidden="true">{item.resourceKind === "link" ? "↗" : "▣"}</span><p title={item.resourceUri}>{item.resourceUri}</p><button type="button" onClick={() => void boardApi.openResource(item.resourceKind as "link" | "file", item.resourceUri).catch((reason) => setError(toErrorMessage(reason)))}>打开</button></div>
+                : item.sources.length ? <div className="board-source-card-content">{item.sources.map((source) => <p className={source.isMissing ? "is-missing" : ""} key={source.id}>{source.bodyMd || source.title || "暂无展示内容"}</p>)}</div>
+                  : <p>{item.referenceBodyMd || item.bodyMd || (item.itemType === "section" ? "拖入卡片到此分区" : item.referenceMissing ? "原始对象已删除；卡片保留以便诊断。" : "双击打开来源")}</p>}
             </>}
-            {item.itemType !== "section" ? <span className="board-resize-handle" onPointerDown={(event) => { event.stopPropagation(); resizeRef.current = { pointerId: event.pointerId, id: item.id, startX: event.clientX, startY: event.clientY, width: item.width, height: item.height }; event.currentTarget.setPointerCapture?.(event.pointerId); }} onPointerMove={(event) => { const resize = resizeRef.current; if (!resize || resize.pointerId !== event.pointerId || resize.id !== item.id) return; const width = Math.max(120, resize.width + (event.clientX - resize.startX) / zoom); const height = Math.max(80, resize.height + (event.clientY - resize.startY) / zoom); setBoard((current) => current ? { ...current, items: current.items.map((candidate) => candidate.id === item.id ? { ...candidate, width, height } : candidate) } : current); }} onPointerUp={(event) => { if (resizeRef.current?.pointerId !== event.pointerId) return; resizeRef.current = null; const latest = board.items.find((candidate) => candidate.id === item.id); if (latest) void saveItem(latest); }} /> : null}
+            <span className="board-resize-handle" title="拖动调整大小" onPointerDown={(event) => { event.stopPropagation(); resizeRef.current = { pointerId: event.pointerId, id: item.id, startX: event.clientX, startY: event.clientY, width: item.width, height: item.height, currentWidth: item.width, currentHeight: item.height }; event.currentTarget.setPointerCapture?.(event.pointerId); }} onPointerMove={(event) => { const resize = resizeRef.current; if (!resize || resize.pointerId !== event.pointerId || resize.id !== item.id) return; const minWidth = item.itemType === "section" ? 240 : item.itemType === "image" ? 140 : 160; const minHeight = item.itemType === "section" ? 160 : item.itemType === "image" ? 100 : 90; const width = Math.max(minWidth, resize.width + (event.clientX - resize.startX) / zoom); const height = Math.max(minHeight, resize.height + (event.clientY - resize.startY) / zoom); resize.currentWidth = width; resize.currentHeight = height; setBoard((current) => current ? { ...current, items: current.items.map((candidate) => candidate.id === item.id ? { ...candidate, width, height } : candidate) } : current); }} onPointerUp={(event) => { const resize = resizeRef.current; if (!resize || resize.pointerId !== event.pointerId || resize.id !== item.id) return; resizeRef.current = null; const latest = boardRef.current?.items.find((candidate) => candidate.id === item.id) ?? item; const saved = { ...latest, width: resize.currentWidth, height: resize.currentHeight }; setBoard((current) => current ? { ...current, items: current.items.map((candidate) => candidate.id === saved.id ? saved : candidate) } : current); void saveItem(saved); }} />
           </article>)}
         </div>
         {draggingImages ? <div className="board-drop-overlay"><strong>放入研究图片</strong><span>松开鼠标即可保存到当前研究板</span></div> : null}
         <div className="board-paste-hint">Ctrl+V 粘贴文字或图片 · 也可拖入图片 · Esc 返回 · Delete 移除</div>
+        {contextMenu ? <div className="board-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }} onPointerDown={(event) => event.stopPropagation()}>
+          {contextItem?.itemType === "paper" ? <>
+            <strong>新建下属条目</strong>
+            <div className="board-context-kinds">{CONTENT_CREATION_TYPES.map((type) => <button type="button" key={type.value} onClick={() => openContentComposer(contextItem.id, type.value)}>{type.label}</button>)}</div>
+            <button type="button" onClick={() => { setSelectedItemId(contextItem.id); setBoardSettingsOpen(false); setInspectorCollapsed(false); setContextMenu(null); }}>挂载已有条目</button>
+            {contextItem.refId ? <button type="button" onClick={() => { onOpenReference("paper", contextItem.refId!); setContextMenu(null); }}>打开论文工作台</button> : null}
+          </> : contextItem?.sources[0] ? <>
+            <strong>{itemTypeLabel(contextItem)}</strong>
+            {contextItem.layoutMode === "docked"
+              ? <button type="button" onClick={() => void setContentLayout(contextItem, "free")}>切换为自由排布</button>
+              : <button type="button" onClick={() => void setContentLayout(contextItem, "docked")}>重新挂载到文献下方</button>}
+            {contextItem.sources[0].paperId ? <button type="button" onClick={() => { onOpenReference("paper", contextItem.sources[0]!.paperId!); setContextMenu(null); }}>打开来源论文</button> : null}
+            <button className="danger" type="button" onClick={() => void deleteSelectedItem()}>仅从研究板移除</button>
+          </> : contextItem ? <>
+            <strong>{itemTypeLabel(contextItem)}</strong>
+            {contextItem.refId && targetReferenceType(contextItem) ? <button type="button" onClick={() => { onOpenReference(targetReferenceType(contextItem)!, contextItem.refId!); setContextMenu(null); }}>打开来源</button> : null}
+            <button className="danger" type="button" onClick={() => void deleteSelectedItem()}>从研究板移除</button>
+          </> : <>
+            <strong>添加到研究板</strong>
+            <button type="button" onClick={() => { setContextMenu(null); setPickerOpen(true); }}>研究对象</button>
+            <button type="button" onClick={() => { setContextMenu(null); void addText(); }}>文字</button>
+            <button type="button" onClick={() => { setContextMenu(null); void chooseImage(); }}>图片</button>
+            <button type="button" onClick={() => { setContextMenu(null); void addLink(); }}>网页链接</button>
+            <button type="button" onClick={() => { setContextMenu(null); void addFileReference(); }}>本地文件</button>
+            <button type="button" onClick={() => { setContextMenu(null); void addSection(); }}>分区</button>
+          </>}
+        </div> : null}
+        {contentComposer ? <div className="board-content-composer-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget) setContentComposer(null); }}>
+          <form className="board-content-composer" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setContentComposer(null); } }} onSubmit={(event) => { event.preventDefault(); void createChildContent(); }}>
+            <span>{SOURCE_KIND_LABELS[contentComposer.kind]}</span>
+            <h2>新建论文下属内容</h2>
+            <label>标题<input autoFocus value={contentTitle} maxLength={120} onChange={(event) => setContentTitle(event.target.value)} /></label>
+            <label>内容<textarea value={contentBody} maxLength={100000} placeholder="写入后会同步到论文工作台" onChange={(event) => setContentBody(event.target.value)} /></label>
+            <div><button className="secondary" type="button" onClick={() => setContentComposer(null)}>取消</button><button type="submit" disabled={!contentBody.trim()}>创建并挂载</button></div>
+          </form>
+        </div> : null}
       </div>
       <aside className="research-board-inspector" aria-hidden={inspectorCollapsed}>
         {selectedItem && !boardSettingsOpen ? <>
-          <span className="eyebrow">Selected board item</span><h2>{selectedItem.title || "未命名条目"}</h2>
-          <label>标题<input value={selectedItem.title} onChange={(event) => setBoard((current) => current ? { ...current, items: current.items.map((item) => item.id === selectedItem.id ? { ...item, title: event.target.value } : item) } : current)} /></label>
-          <label>内容<textarea value={selectedItem.bodyMd} onChange={(event) => setBoard((current) => current ? { ...current, items: current.items.map((item) => item.id === selectedItem.id ? { ...item, bodyMd: event.target.value } : item) } : current)} /></label>
-          {selectedItem.referenceMissing ? <div className="notice is-error">原始对象已删除或不再可用。研究板卡片仍保留；你可以移除卡片，原始快照文字不会被静默改写。</div> : null}
-          <dl><dt>类型</dt><dd>{selectedItem.itemType}</dd><dt>位置</dt><dd>{Math.round(selectedItem.x)}, {Math.round(selectedItem.y)}</dd><dt>尺寸</dt><dd>{Math.round(selectedItem.width)} × {Math.round(selectedItem.height)}</dd></dl>
-          <button type="button" onClick={() => void saveItem(selectedItem)}>保存条目</button>
-          {selectedItem.refId && targetReferenceType(selectedItem) && !selectedItem.referenceMissing ? <button className="secondary" type="button" onClick={() => onOpenReference(targetReferenceType(selectedItem)!, selectedItem.refId!)}>打开来源</button> : null}
-          {selectedItem.itemType === "paper" ? <section className="board-source-picker">
-            <h3>文献内容</h3>
-            <p>选择已写好的结论、条目或论文笔记附加到这张文献卡。</p>
-            <div>{sourceOptions.map((option) => {
-              const attached = board.items.some((item) => item.sources.some((source) => source.sourceType === option.sourceType && source.sourceId === option.sourceId));
-              return <button className="secondary" type="button" disabled={attached} key={`${option.sourceType}:${option.sourceId}`} onClick={() => void deliverOptionToPaper(option)}><span>{option.kindLabel}</span><strong>{option.title}</strong><p>{option.bodyMd || "暂无正文"}</p><small>{attached ? "已在研究板中" : "附加"}</small></button>;
-            })}</div>
-            {!sourceOptions.length ? <small>该文献尚未写入关键条目或论文笔记。</small> : null}
-          </section> : null}
-          {selectedItem.sources.length ? <section className="board-attached-sources">
-            <h3>已投递内容</h3>
-            {selectedItem.sources.map((source) => <article className={source.isMissing ? "is-missing" : ""} key={source.id}>
-              <div><span>{source.sourceType === "knowledge" ? "关键条目" : "论文笔记"}</span><strong>{source.title}</strong><small>{source.isMissing ? "来源已删除，可保留当前快照或移除引用" : source.isFrozen ? "冻结快照" : "跟随来源"}</small></div>
-              <div>{!source.isMissing ? <button className="secondary" type="button" onClick={() => void toggleSourceSnapshot(source.id, !source.isFrozen)}>{source.isFrozen ? "恢复跟随" : "冻结快照"}</button> : null}<button className="danger" type="button" onClick={() => void removeItemSource(source.id)}>移除</button></div>
-            </article>)}
-          </section> : null}
-          <button className="danger" type="button" onClick={() => void deleteSelectedItem()}>从研究板移除</button>
+          <span className="eyebrow">{selectedItem.sources[0] ? itemTypeLabel(selectedItem) : "Board item"}</span><h2>{itemHeading(selectedDisplayItem ?? selectedItem)}</h2>
+          {selectedItem.sources[0] ? <section className="board-source-editor">
+            {selectedItem.sources.map((source) => <div key={source.id}>
+              <div className="board-source-state"><span>{source.isFrozen ? "板内快照" : "跟随论文"}</span>{selectedItem.layoutMode === "docked" ? <i>已挂载</i> : <i>自由排布</i>}</div>
+              <label>标题<input value={source.title} onChange={(event) => patchSource(source.id, { title: event.target.value, snapshotTitle: event.target.value })} onBlur={() => void saveSourceDisplay(source.id)} /></label>
+              <label>展示内容<textarea value={source.bodyMd} onChange={(event) => patchSource(source.id, { bodyMd: event.target.value, snapshotBodyMd: event.target.value })} onBlur={() => void saveSourceDisplay(source.id)} /></label>
+              {source.isMissing ? <div className="notice is-error">来源已删除，当前快照仍会保留。</div> : null}
+              <div className="button-row">
+                {source.isFrozen && !source.isMissing ? <button className="secondary" type="button" onClick={() => void toggleSourceSnapshot(source.id, false)}>恢复跟随来源</button> : !source.isMissing ? <button className="secondary" type="button" onClick={() => void toggleSourceSnapshot(source.id, true)}>冻结快照</button> : null}
+                {source.paperId ? <button className="secondary" type="button" onClick={() => onOpenReference("paper", source.paperId!)}>打开论文</button> : null}
+              </div>
+            </div>)}
+            {selectedItem.parentItemId ? <button className="secondary" type="button" onClick={() => void setContentLayout(selectedItem, selectedItem.layoutMode === "docked" ? "free" : "docked")}>{selectedItem.layoutMode === "docked" ? "切换为自由排布" : "重新挂载"}</button> : null}
+            <button className="danger" type="button" onClick={() => void deleteSelectedItem()}>仅从研究板移除</button>
+          </section> : <>
+            <label>{selectedItem.itemType === "paper" ? "研究板标题（可选）" : "标题"}<input value={selectedItem.itemType === "paper" ? customItemTitle(selectedItem) : selectedItem.title} placeholder={selectedItem.itemType === "paper" ? paperSourceTitle(selectedItem) : undefined} onChange={(event) => setBoard((current) => current ? { ...current, items: current.items.map((item) => item.id === selectedItem.id ? { ...item, title: event.target.value } : item) } : current)} /></label>
+            {selectedItem.itemType === "paper" ? <div className="board-paper-name"><span>文献名</span><strong>{paperSourceTitle(selectedItem)}</strong></div> : null}
+            {!selectedItem.resourceKind ? <label>内容<textarea value={selectedItem.bodyMd} onChange={(event) => setBoard((current) => current ? { ...current, items: current.items.map((item) => item.id === selectedItem.id ? { ...item, bodyMd: event.target.value } : item) } : current)} /></label> : <div className="board-resource-inspector"><span>{selectedItem.resourceKind === "link" ? "网页地址" : "本地路径"}</span><code>{selectedItem.resourceUri}</code><button className="secondary" type="button" onClick={() => void boardApi.openResource(selectedItem.resourceKind as "link" | "file", selectedItem.resourceUri).catch((reason) => setError(toErrorMessage(reason)))}>打开资源</button></div>}
+            {selectedItem.referenceMissing ? <div className="notice is-error">来源已失效，研究板卡片仍会保留。</div> : null}
+            <div className="button-row"><button type="button" onClick={() => void saveItem(selectedItem)}>保存</button>{selectedItem.refId && targetReferenceType(selectedItem) && !selectedItem.referenceMissing ? <button className="secondary" type="button" onClick={() => onOpenReference(targetReferenceType(selectedItem)!, selectedItem.refId!)}>打开来源</button> : null}</div>
+            {selectedItem.itemType === "paper" ? <section className="board-source-picker">
+              <h3>挂载已有内容</h3>
+              <div>{sourceOptions.map((option) => {
+                const attached = board.items.some((item) => item.sources.some((source) => source.sourceType === option.sourceType && source.sourceId === option.sourceId));
+                return <button className="secondary" type="button" disabled={attached} key={`${option.sourceType}:${option.sourceId}`} onClick={() => void deliverOptionToPaper(option)}><span>{option.kindLabel}</span><strong>{option.title}</strong><p>{option.bodyMd || "暂无正文"}</p><small>{attached ? "已挂载" : "挂载"}</small></button>;
+              })}</div>
+              {!sourceOptions.length ? <small>暂无可挂载内容；右键文献卡可新建。</small> : null}
+            </section> : null}
+            <button className="danger" type="button" onClick={() => void deleteSelectedItem()}>从研究板移除</button>
+          </>}
         </> : <>
           <span className="eyebrow">Research board settings</span><h2>{board.name}</h2>
           <div className="board-ownership-card"><span>所属项目</span><strong>{projectName}</strong><small>研究板只能引用这个项目内的研究对象</small></div>

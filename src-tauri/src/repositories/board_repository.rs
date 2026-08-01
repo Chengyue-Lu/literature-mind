@@ -4,7 +4,7 @@ use crate::error::AppError;
 use crate::models::board::{
     ResearchAsset, ResearchBoard, ResearchBoardEdge, ResearchBoardItem, ResearchBoardItemSource,
     ResearchBoardSourceOption, ResearchBoardSummary, UpdateResearchBoardInput,
-    UpdateResearchBoardItemInput,
+    UpdateResearchBoardItemInput, UpdateResearchBoardSourceInput,
 };
 
 pub fn list_boards(
@@ -139,6 +139,8 @@ pub fn insert_item(
     item_type: &str,
     ref_id: Option<&str>,
     asset_id: Option<&str>,
+    resource_kind: &str,
+    resource_uri: &str,
     title: &str,
     body_md: &str,
     x: f64,
@@ -146,19 +148,55 @@ pub fn insert_item(
     width: f64,
     height: f64,
     z_index: i64,
+    parent_item_id: Option<&str>,
+    layout_mode: &str,
+    dock_order: i64,
     now: &str,
 ) -> Result<(), AppError> {
     connection.execute(
         "INSERT INTO research_board_items(
-           id, board_id, item_type, ref_id, asset_id, title, body_md,
-           x, y, width, height, z_index, created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
+           id, board_id, item_type, ref_id, asset_id, resource_kind, resource_uri, title, body_md,
+           x, y, width, height, z_index, parent_item_id, layout_mode, dock_order, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?18)",
         params![
-            id, board_id, item_type, ref_id, asset_id, title, body_md, x, y, width, height,
-            z_index, now
+            id,
+            board_id,
+            item_type,
+            ref_id,
+            asset_id,
+            resource_kind,
+            resource_uri,
+            title,
+            body_md,
+            x,
+            y,
+            width,
+            height,
+            z_index,
+            parent_item_id,
+            layout_mode,
+            dock_order,
+            now
         ],
     )?;
     Ok(())
+}
+
+pub fn find_reference_item(
+    connection: &Connection,
+    board_id: &str,
+    item_type: &str,
+    ref_id: &str,
+) -> Result<Option<String>, AppError> {
+    connection
+        .query_row(
+            "SELECT id FROM research_board_items
+             WHERE board_id = ?1 AND item_type = ?2 AND ref_id = ?3",
+            params![board_id, item_type, ref_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(AppError::from)
 }
 
 pub fn update_item(
@@ -169,7 +207,8 @@ pub fn update_item(
     if connection.execute(
         "UPDATE research_board_items
          SET title = ?2, body_md = ?3, x = ?4, y = ?5, width = ?6, height = ?7,
-             z_index = ?8, updated_at = ?9
+             z_index = ?8, parent_item_id = ?9, layout_mode = ?10, dock_order = ?11,
+             updated_at = ?12
          WHERE id = ?1",
         params![
             input.id,
@@ -180,6 +219,9 @@ pub fn update_item(
             input.width,
             input.height,
             input.z_index,
+            input.parent_item_id,
+            input.layout_mode,
+            input.dock_order,
             now
         ],
     )? == 0
@@ -213,6 +255,7 @@ pub fn insert_item_source(
     board_item_id: &str,
     source_type: &str,
     source_id: &str,
+    source_kind: &str,
     snapshot_title: &str,
     snapshot_body_md: &str,
     sort_order: i64,
@@ -220,15 +263,16 @@ pub fn insert_item_source(
 ) -> Result<(), AppError> {
     connection.execute(
         "INSERT INTO research_board_item_sources(
-           id, board_id, board_item_id, source_type, source_id,
+           id, board_id, board_item_id, source_type, source_id, source_kind,
            snapshot_title, snapshot_body_md, sort_order, created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
         params![
             id,
             board_id,
             board_item_id,
             source_type,
             source_id,
+            source_kind,
             snapshot_title,
             snapshot_body_md,
             sort_order,
@@ -271,20 +315,6 @@ pub fn get_item_source(
         .ok_or_else(|| AppError::NotFound(format!("研究板内容引用 {source_id}")))
 }
 
-pub fn next_item_source_sort_order(
-    connection: &Connection,
-    board_item_id: &str,
-) -> Result<i64, AppError> {
-    connection
-        .query_row(
-            "SELECT COALESCE(MAX(sort_order), -1) + 1
-             FROM research_board_item_sources WHERE board_item_id = ?1",
-            params![board_item_id],
-            |row| row.get(0),
-        )
-        .map_err(AppError::from)
-}
-
 pub fn update_item_source_frozen(
     connection: &Connection,
     id: &str,
@@ -311,6 +341,36 @@ pub fn update_item_source_frozen(
     Ok(())
 }
 
+pub fn update_item_source_display(
+    connection: &Connection,
+    input: &UpdateResearchBoardSourceInput,
+    now: &str,
+) -> Result<(), AppError> {
+    if connection.execute(
+        "UPDATE research_board_item_sources
+         SET snapshot_title = ?2, snapshot_body_md = ?3, sort_order = ?4,
+             is_frozen = ?5, updated_at = ?6
+         WHERE id = ?1",
+        params![
+            input.id,
+            input.title,
+            input.body_md,
+            input.sort_order,
+            i64::from(input.is_frozen),
+            now
+        ],
+    )? == 0
+    {
+        return Err(AppError::NotFound(format!("研究板内容引用 {}", input.id)));
+    }
+    connection.execute(
+        "UPDATE research_boards SET updated_at = ?2
+         WHERE id = (SELECT board_id FROM research_board_item_sources WHERE id = ?1)",
+        params![input.id, now],
+    )?;
+    Ok(())
+}
+
 pub fn delete_item_source(connection: &Connection, id: &str) -> Result<(), AppError> {
     if connection.execute(
         "DELETE FROM research_board_item_sources WHERE id = ?1",
@@ -330,6 +390,7 @@ pub fn list_source_options(
         "SELECT 'knowledge', id, paper_id,
                 CASE WHEN TRIM(title) <> '' THEN title ELSE SUBSTR(content_md, 1, 80) END,
                 content_md,
+                entry_type,
                 CASE entry_type
                   WHEN 'conclusion' THEN '结论'
                   WHEN 'reference_idea' THEN '参考思想'
@@ -344,9 +405,9 @@ pub fn list_source_options(
          UNION ALL
          SELECT 'paper_note', id, paper_id,
                 CASE WHEN TRIM(title) <> '' THEN title ELSE '论文笔记' END,
-                content_md, '论文笔记', 100000 + sort_order
+                content_md, 'paper_note', '论文笔记', 100000 + sort_order
          FROM notes WHERE paper_id = ?1
-         ORDER BY 7, 2",
+         ORDER BY 8, 2",
     )?;
     let rows = statement.query_map(params![paper_id], |row| {
         Ok(ResearchBoardSourceOption {
@@ -355,7 +416,8 @@ pub fn list_source_options(
             paper_id: row.get(2)?,
             title: row.get(3)?,
             body_md: row.get(4)?,
-            kind_label: row.get(5)?,
+            source_kind: row.get(5)?,
+            kind_label: row.get(6)?,
         })
     })?;
     rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
@@ -486,8 +548,8 @@ fn asset_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ResearchAsset> {
 
 fn list_items(connection: &Connection, board_id: &str) -> Result<Vec<ResearchBoardItem>, AppError> {
     let mut statement = connection.prepare(
-        "SELECT id, board_id, item_type, ref_id, asset_id, title, body_md,
-                x, y, width, height, z_index, created_at, updated_at,
+        "SELECT id, board_id, item_type, ref_id, asset_id, resource_kind, resource_uri, title, body_md,
+                x, y, width, height, z_index, parent_item_id, layout_mode, dock_order, created_at, updated_at,
                 CASE item_type
                   WHEN 'paper' THEN (SELECT title FROM papers WHERE id = ref_id)
                   WHEN 'note' THEN (SELECT title FROM standalone_notes WHERE id = ref_id)
@@ -520,19 +582,24 @@ fn list_items(connection: &Connection, board_id: &str) -> Result<Vec<ResearchBoa
             item_type: row.get(2)?,
             ref_id: row.get(3)?,
             asset_id: row.get(4)?,
-            title: row.get(5)?,
-            body_md: row.get(6)?,
-            x: row.get(7)?,
-            y: row.get(8)?,
-            width: row.get(9)?,
-            height: row.get(10)?,
-            z_index: row.get(11)?,
+            resource_kind: row.get(5)?,
+            resource_uri: row.get(6)?,
+            title: row.get(7)?,
+            body_md: row.get(8)?,
+            x: row.get(9)?,
+            y: row.get(10)?,
+            width: row.get(11)?,
+            height: row.get(12)?,
+            z_index: row.get(13)?,
+            parent_item_id: row.get(14)?,
+            layout_mode: row.get(15)?,
+            dock_order: row.get(16)?,
             sources: Vec::new(),
-            reference_title: row.get(14)?,
-            reference_body_md: row.get(15)?,
-            reference_missing: row.get::<_, i64>(16)? != 0,
-            created_at: row.get(12)?,
-            updated_at: row.get(13)?,
+            reference_title: row.get(19)?,
+            reference_body_md: row.get(20)?,
+            reference_missing: row.get::<_, i64>(21)? != 0,
+            created_at: row.get(17)?,
+            updated_at: row.get(18)?,
         })
     })?;
     let mut items = rows.collect::<Result<Vec<_>, _>>()?;
@@ -570,6 +637,13 @@ fn list_edges(connection: &Connection, board_id: &str) -> Result<Vec<ResearchBoa
 
 fn source_select() -> &'static str {
     "SELECT source.id, source.board_id, source.board_item_id, source.source_type, source.source_id,
+            CASE
+              WHEN source.source_type = 'knowledge' AND source.is_frozen = 0 THEN
+                COALESCE((SELECT entry_type FROM knowledge_entries WHERE id = source.source_id), NULLIF(source.source_kind, ''), 'reference_idea')
+              WHEN TRIM(source.source_kind) <> '' THEN source.source_kind
+              WHEN source.source_type = 'paper_note' THEN 'paper_note'
+              ELSE ''
+            END,
             CASE source.source_type
               WHEN 'knowledge' THEN (SELECT paper_id FROM knowledge_entries WHERE id = source.source_id)
               WHEN 'paper_note' THEN (SELECT paper_id FROM notes WHERE id = source.source_id)
@@ -621,15 +695,16 @@ fn item_source_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ResearchBoa
         board_item_id: row.get(2)?,
         source_type: row.get(3)?,
         source_id: row.get(4)?,
-        paper_id: row.get(5)?,
-        title: row.get(6)?,
-        body_md: row.get(7)?,
-        snapshot_title: row.get(8)?,
-        snapshot_body_md: row.get(9)?,
-        is_frozen: row.get::<_, i64>(10)? != 0,
-        is_missing: row.get::<_, i64>(11)? != 0,
-        sort_order: row.get(12)?,
-        created_at: row.get(13)?,
-        updated_at: row.get(14)?,
+        source_kind: row.get(5)?,
+        paper_id: row.get(6)?,
+        title: row.get(7)?,
+        body_md: row.get(8)?,
+        snapshot_title: row.get(9)?,
+        snapshot_body_md: row.get(10)?,
+        is_frozen: row.get::<_, i64>(11)? != 0,
+        is_missing: row.get::<_, i64>(12)? != 0,
+        sort_order: row.get(13)?,
+        created_at: row.get(14)?,
+        updated_at: row.get(15)?,
     })
 }

@@ -38,6 +38,8 @@ pub struct ResearchBoardItem {
     pub item_type: String,
     pub ref_id: Option<String>,
     pub asset_id: Option<String>,
+    pub resource_kind: String,
+    pub resource_uri: String,
     pub title: String,
     pub body_md: String,
     pub x: f64,
@@ -45,6 +47,9 @@ pub struct ResearchBoardItem {
     pub width: f64,
     pub height: f64,
     pub z_index: i64,
+    pub parent_item_id: Option<String>,
+    pub layout_mode: String,
+    pub dock_order: i64,
     pub sources: Vec<ResearchBoardItemSource>,
     pub reference_title: Option<String>,
     pub reference_body_md: Option<String>,
@@ -61,6 +66,7 @@ pub struct ResearchBoardItemSource {
     pub board_item_id: String,
     pub source_type: String,
     pub source_id: String,
+    pub source_kind: String,
     pub paper_id: Option<String>,
     pub title: String,
     pub body_md: String,
@@ -125,12 +131,22 @@ pub struct CreateResearchBoardItemInput {
     pub item_type: String,
     pub ref_id: Option<String>,
     pub asset_id: Option<String>,
+    #[serde(default)]
+    pub resource_kind: String,
+    #[serde(default)]
+    pub resource_uri: String,
     pub title: String,
     pub body_md: String,
     pub x: f64,
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    #[serde(default)]
+    pub parent_item_id: Option<String>,
+    #[serde(default = "default_layout_mode")]
+    pub layout_mode: String,
+    #[serde(default)]
+    pub dock_order: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -144,6 +160,12 @@ pub struct UpdateResearchBoardItemInput {
     pub width: f64,
     pub height: f64,
     pub z_index: i64,
+    #[serde(default)]
+    pub parent_item_id: Option<String>,
+    #[serde(default = "default_layout_mode")]
+    pub layout_mode: String,
+    #[serde(default)]
+    pub dock_order: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -165,6 +187,16 @@ pub struct FreezeResearchBoardSourceInput {
     pub is_frozen: bool,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateResearchBoardSourceInput {
+    pub id: String,
+    pub title: String,
+    pub body_md: String,
+    pub sort_order: i64,
+    pub is_frozen: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResearchBoardSourceOption {
@@ -173,7 +205,12 @@ pub struct ResearchBoardSourceOption {
     pub paper_id: String,
     pub title: String,
     pub body_md: String,
+    pub source_kind: String,
     pub kind_label: String,
+}
+
+fn default_layout_mode() -> String {
+    "free".to_string()
 }
 
 #[derive(Debug, Clone, Deserialize)]

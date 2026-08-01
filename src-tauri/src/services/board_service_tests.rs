@@ -8,12 +8,13 @@ use crate::models::board::{
     BoardViewportInput, CreateResearchBoardEdgeInput, CreateResearchBoardInput,
     CreateResearchBoardItemInput, DeliverResearchBoardSourceInput, FreezeResearchBoardSourceInput,
     ImportResearchAssetInput, UpdateResearchBoardInput, UpdateResearchBoardItemInput,
+    UpdateResearchBoardSourceInput,
 };
 
 use super::board_service::{
     create_board, create_edge, create_item, delete_board, deliver_source, freeze_source,
     get_asset_bytes, get_board, import_asset, list_boards, list_source_options, save_viewport,
-    update_board, update_item,
+    update_board, update_item, update_source_display,
 };
 
 fn runtime() -> (std::path::PathBuf, DataPaths, DatabaseRuntime) {
@@ -59,12 +60,17 @@ fn research_board_templates_layout_edges_assets_and_viewport_persist() {
             item_type: "paper".to_string(),
             ref_id: Some("paper-board".to_string()),
             asset_id: None,
+            resource_kind: String::new(),
+            resource_uri: String::new(),
             title: "Board paper".to_string(),
             body_md: "evidence".to_string(),
             x: 180.0,
             y: 460.0,
             width: 280.0,
             height: 160.0,
+            parent_item_id: None,
+            layout_mode: "free".to_string(),
+            dock_order: 0,
         },
     )
     .expect("paper item should create");
@@ -76,12 +82,17 @@ fn research_board_templates_layout_edges_assets_and_viewport_persist() {
             item_type: "text".to_string(),
             ref_id: None,
             asset_id: None,
+            resource_kind: String::new(),
+            resource_uri: String::new(),
             title: "临时推论".to_string(),
             body_md: "需要验证".to_string(),
             x: 840.0,
             y: 460.0,
             width: 260.0,
             height: 140.0,
+            parent_item_id: None,
+            layout_mode: "free".to_string(),
+            dock_order: 0,
         },
     )
     .expect("text item should create");
@@ -109,6 +120,9 @@ fn research_board_templates_layout_edges_assets_and_viewport_persist() {
             width: text.width,
             height: text.height,
             z_index: 20,
+            parent_item_id: text.parent_item_id.clone(),
+            layout_mode: text.layout_mode.clone(),
+            dock_order: text.dock_order,
         },
     )
     .expect("item should move");
@@ -141,12 +155,17 @@ fn research_board_templates_layout_edges_assets_and_viewport_persist() {
             item_type: "image".to_string(),
             ref_id: None,
             asset_id: Some(asset.id),
+            resource_kind: String::new(),
+            resource_uri: String::new(),
             title: "实验图".to_string(),
             body_md: "局部图片".to_string(),
             x: 500.0,
             y: 850.0,
             width: 360.0,
             height: 260.0,
+            parent_item_id: None,
+            layout_mode: "free".to_string(),
+            dock_order: 0,
         },
     )
     .expect("image item should create");
@@ -281,12 +300,17 @@ fn research_board_sources_follow_freeze_attach_and_survive_missing_origins() {
             item_type: "paper".to_string(),
             ref_id: Some("paper-board".to_string()),
             asset_id: None,
+            resource_kind: String::new(),
+            resource_uri: String::new(),
             title: "Board paper".to_string(),
             body_md: String::new(),
             x: 80.0,
             y: 80.0,
             width: 300.0,
             height: 180.0,
+            parent_item_id: None,
+            layout_mode: "free".to_string(),
+            dock_order: 0,
         },
     )
     .expect("paper card should create");
@@ -315,7 +339,10 @@ fn research_board_sources_follow_freeze_attach_and_survive_missing_origins() {
         .items
         .iter()
         .find(|item| !item.sources.is_empty())
-        .expect("standalone source card should exist");
+        .expect("docked source card should exist");
+    assert_eq!(source_card.parent_item_id.as_deref(), Some(paper_item.id.as_str()));
+    assert_eq!(source_card.layout_mode, "docked");
+    assert_eq!(source_card.sources[0].source_kind, "conclusion");
     assert_eq!(source_card.sources[0].title, "初始结论");
     let source_id = source_card.sources[0].id.clone();
 
@@ -333,16 +360,14 @@ fn research_board_sources_follow_freeze_attach_and_survive_missing_origins() {
         },
     )
     .expect("paper note should attach");
-    assert_eq!(
-        attached
-            .items
-            .iter()
-            .find(|item| item.id == paper_item.id)
-            .expect("paper item should remain")
-            .sources
-            .len(),
-        1
-    );
+    let note_card = attached
+        .items
+        .iter()
+        .find(|item| item.sources.iter().any(|source| source.source_id == "paper-note-board"))
+        .expect("paper note should become a child card");
+    assert_eq!(note_card.parent_item_id.as_deref(), Some(paper_item.id.as_str()));
+    assert_eq!(note_card.layout_mode, "docked");
+    assert_eq!(note_card.sources[0].source_kind, "paper_note");
     assert!(deliver_source(
         &mut database.connection,
         &paths,
@@ -415,6 +440,142 @@ fn research_board_sources_follow_freeze_attach_and_survive_missing_origins() {
         .expect("missing source record should remain");
     assert!(missing_source.is_missing);
     assert_eq!(missing_source.title, "跟随后的结论");
+
+    drop(database);
+    fs::remove_dir_all(selected).expect("test root should clean");
+}
+
+#[test]
+fn project_root_paper_duplicates_are_friendly_and_resources_round_trip() {
+    let (selected, paths, mut database) = runtime();
+    let board = create_board(
+        &mut database.connection,
+        &paths,
+        CreateResearchBoardInput {
+            project_id: "project-board".to_string(),
+            module_id: None,
+            name: "项目根研究板".to_string(),
+            description: String::new(),
+            template_type: "blank".to_string(),
+        },
+    )
+    .expect("project-root board should create");
+    let paper_input = CreateResearchBoardItemInput {
+        board_id: board.id.clone(),
+        item_type: "paper".to_string(),
+        ref_id: Some("paper-board".to_string()),
+        asset_id: None,
+        resource_kind: String::new(),
+        resource_uri: String::new(),
+        title: String::new(),
+        body_md: String::new(),
+        x: 80.0,
+        y: 80.0,
+        width: 300.0,
+        height: 180.0,
+        parent_item_id: None,
+        layout_mode: "free".to_string(),
+        dock_order: 0,
+    };
+    create_item(&mut database.connection, &paths, paper_input.clone())
+        .expect("project-root paper should create");
+    let duplicate = create_item(&mut database.connection, &paths, paper_input)
+        .expect_err("duplicate paper should be rejected before SQLite");
+    assert!(duplicate.to_string().contains("已在当前研究板中"));
+
+    let link = create_item(
+        &mut database.connection,
+        &paths,
+        CreateResearchBoardItemInput {
+            board_id: board.id,
+            item_type: "text".to_string(),
+            ref_id: None,
+            asset_id: None,
+            resource_kind: "link".to_string(),
+            resource_uri: "https://example.com/paper".to_string(),
+            title: "参考网页".to_string(),
+            body_md: String::new(),
+            x: 420.0,
+            y: 80.0,
+            width: 300.0,
+            height: 140.0,
+            parent_item_id: None,
+            layout_mode: "free".to_string(),
+            dock_order: 0,
+        },
+    )
+    .expect("link resource should create");
+    assert_eq!(link.resource_kind, "link");
+    assert_eq!(link.resource_uri, "https://example.com/paper");
+
+    drop(database);
+    fs::remove_dir_all(selected).expect("test root should clean");
+}
+
+#[test]
+fn research_board_source_display_can_be_customized_without_mutating_origin() {
+    let (selected, paths, mut database) = runtime();
+    database.connection.execute_batch(
+        "INSERT INTO knowledge_entries(
+           id, paper_id, entry_type, title, content_md, sort_order, created_at, updated_at
+         ) VALUES ('entry-display', 'paper-board', 'conclusion', '原条目标题', '原条目正文', 0, 'now', 'now');",
+    ).expect("source should seed");
+    let board = create_board(
+        &mut database.connection,
+        &paths,
+        CreateResearchBoardInput {
+            project_id: "project-board".to_string(),
+            module_id: None,
+            name: "展示片段研究板".to_string(),
+            description: String::new(),
+            template_type: "blank".to_string(),
+        },
+    )
+    .expect("board should create");
+    let delivered = deliver_source(
+        &mut database.connection,
+        &paths,
+        DeliverResearchBoardSourceInput {
+            board_id: board.id,
+            paper_id: "paper-board".to_string(),
+            source_type: "knowledge".to_string(),
+            source_id: "entry-display".to_string(),
+            target_item_id: None,
+            x: 80.0,
+            y: 80.0,
+        },
+    )
+    .expect("source should deliver");
+    let source = delivered
+        .items
+        .iter()
+        .flat_map(|item| &item.sources)
+        .next()
+        .expect("source should exist");
+    let updated = update_source_display(
+        &mut database.connection,
+        &paths,
+        UpdateResearchBoardSourceInput {
+            id: source.id.clone(),
+            title: "板内标题".to_string(),
+            body_md: "只展示这一点".to_string(),
+            sort_order: 3,
+            is_frozen: true,
+        },
+    )
+    .expect("display should update");
+    assert_eq!(updated.title, "板内标题");
+    assert_eq!(updated.body_md, "只展示这一点");
+    assert!(updated.is_frozen);
+    let origin: (String, String) = database
+        .connection
+        .query_row(
+            "SELECT title, content_md FROM knowledge_entries WHERE id = 'entry-display'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("origin should load");
+    assert_eq!(origin, ("原条目标题".to_string(), "原条目正文".to_string()));
 
     drop(database);
     fs::remove_dir_all(selected).expect("test root should clean");

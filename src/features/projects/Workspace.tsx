@@ -261,6 +261,7 @@ export function Workspace({
         targetType,
         targetRefId: node.refId,
         label: node.title || node.label,
+        translatedLabel: targetType === "paper" ? node.translatedTitle : undefined,
         groupLabel: targetType === "module" ? "模块" : targetType === "paper" ? "论文" : targetType === "knowledge" ? "关键条目" : "项目",
       });
     }
@@ -1381,6 +1382,8 @@ export function Workspace({
                 moduleId={activeModuleId === UNASSIGNED_MODULE_ID ? null : activeModuleId}
                 modules={modules.map(({ id, name }) => ({ id, name }))}
                 availableTargets={boardTargets}
+                titleLanguage={titleLanguage}
+                onTitleLanguageChange={(language) => void persistPreferences({ titleLanguage: language })}
                 onOpenReference={(targetType, targetRefId) => {
                   if (targetType === "note") {
                     openStandaloneNotes(targetRefId);

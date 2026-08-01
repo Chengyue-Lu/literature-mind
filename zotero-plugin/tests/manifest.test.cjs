@@ -64,6 +64,7 @@ test("ships the custom target picker resources", () => {
   assert.match(markup, /写入现有文献/);
   assert.doesNotMatch(markup, /不会修改其项目或模块归属/);
   assert.match(markup, /id="entry-type-menu"/);
+  assert.match(markup, /id="entry-title"/);
   assert.match(markup, /role="option" data-value="conclusion"/);
   assert.doesNotMatch(markup, /<select id="entry-type">/);
 

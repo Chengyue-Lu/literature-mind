@@ -1,6 +1,8 @@
 export type ResearchBoardTemplate = "blank" | "claim_evidence" | "literature_compare" | "method_design";
 export type ResearchBoardItemType = "paper" | "note" | "knowledge" | "image" | "text" | "section";
 export type ResearchBoardRelationType = "related" | "supports" | "opposes" | "source" | "method" | "custom";
+export type ResearchBoardLayoutMode = "free" | "docked";
+export type ResearchBoardSourceKind = "conclusion" | "reference_idea" | "method" | "data" | "limitation" | "question" | "paper_note";
 
 export interface ResearchBoardSummary {
   id: string;
@@ -34,6 +36,8 @@ export interface ResearchBoardItem {
   itemType: ResearchBoardItemType;
   refId: string | null;
   assetId: string | null;
+  resourceKind: "" | "link" | "file";
+  resourceUri: string;
   title: string;
   bodyMd: string;
   x: number;
@@ -41,6 +45,9 @@ export interface ResearchBoardItem {
   width: number;
   height: number;
   zIndex: number;
+  parentItemId: string | null;
+  layoutMode: ResearchBoardLayoutMode;
+  dockOrder: number;
   sources: ResearchBoardItemSource[];
   referenceTitle: string | null;
   referenceBodyMd: string | null;
@@ -57,6 +64,7 @@ export interface ResearchBoardItemSource {
   boardItemId: string;
   sourceType: ResearchBoardSourceType;
   sourceId: string;
+  sourceKind: ResearchBoardSourceKind;
   paperId: string | null;
   title: string;
   bodyMd: string;
@@ -75,6 +83,7 @@ export interface ResearchBoardSourceOption {
   paperId: string;
   title: string;
   bodyMd: string;
+  sourceKind: ResearchBoardSourceKind;
   kindLabel: string;
 }
 
@@ -120,12 +129,17 @@ export interface CreateResearchBoardItemInput {
   itemType: ResearchBoardItemType;
   refId: string | null;
   assetId: string | null;
+  resourceKind?: "" | "link" | "file";
+  resourceUri?: string;
   title: string;
   bodyMd: string;
   x: number;
   y: number;
   width: number;
   height: number;
+  parentItemId?: string | null;
+  layoutMode?: ResearchBoardLayoutMode;
+  dockOrder?: number;
 }
 
 export interface DeliverResearchBoardSourceInput {
