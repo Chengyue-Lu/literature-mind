@@ -107,7 +107,12 @@ pub fn create_item(
     input: CreateResearchBoardItemInput,
 ) -> Result<ResearchBoardItem, AppError> {
     validate_geometry(input.x, input.y, input.width, input.height)?;
-    validate_layout(connection, &input.board_id, input.parent_item_id.as_deref(), &input.layout_mode)?;
+    validate_layout(
+        connection,
+        &input.board_id,
+        input.parent_item_id.as_deref(),
+        &input.layout_mode,
+    )?;
     if !matches!(
         input.item_type.as_str(),
         "paper" | "note" | "knowledge" | "image" | "text" | "section"
@@ -186,7 +191,12 @@ pub fn update_item(
         )
         .optional()?
         .ok_or_else(|| AppError::NotFound(format!("研究板条目 {}", input.id)))?;
-    validate_layout(connection, &item_board_id, input.parent_item_id.as_deref(), &input.layout_mode)?;
+    validate_layout(
+        connection,
+        &item_board_id,
+        input.parent_item_id.as_deref(),
+        &input.layout_mode,
+    )?;
     if input.title.chars().count() > 240
         || input.body_md.chars().count() > 100_000
         || !(0..=1_000_000).contains(&input.z_index)

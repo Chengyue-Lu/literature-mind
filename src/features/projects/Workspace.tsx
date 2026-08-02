@@ -145,6 +145,7 @@ export function Workspace({
   const [selectedCollection, setSelectedCollection] = useState<ZoteroCollectionItem | null>(null);
   const [collections, setCollections] = useState<ZoteroCollectionItem[]>([]);
   const [backups, setBackups] = useState<BackupInfo[]>([]);
+  const [exportWithImages, setExportWithImages] = useState(false);
   const [pluginBridgeInfo, setPluginBridgeInfo] = useState<PluginBridgeInfo | null>(null);
   const [operationMessage, setOperationMessage] = useState("");
   const [localSearchOpen, setLocalSearchOpen] = useState(false);
@@ -929,8 +930,8 @@ export function Workspace({
     setError("");
     try {
       const exported = format === "json"
-        ? await exportProjectJson(currentProjectId)
-        : await exportProjectMarkdown(currentProjectId);
+        ? await exportProjectJson(currentProjectId, exportWithImages)
+        : await exportProjectMarkdown(currentProjectId, exportWithImages);
       setOperationMessage(`已导出 ${exported.format.toUpperCase()}：${exported.path}`);
     } catch (reason) {
       setError(String(reason));
@@ -1635,11 +1636,6 @@ export function Workspace({
                     <input type="checkbox" checked={rememberWorkspace} onChange={(event) => void persistPreferences({ rememberWorkspace: event.target.checked })} />
                   </label>
                   <button className="secondary full-width" type="button" disabled={busy} onClick={() => void resetWorkspaceUiState()}>重置层级与视野位置</button>
-                  <h3>当前项目导出</h3>
-                  <div className="button-row">
-                    <button type="button" disabled={busy || !currentProjectId} onClick={() => void exportCurrentProject("json")}>导出 JSON</button>
-                    <button className="secondary" type="button" disabled={busy || !currentProjectId} onClick={() => void exportCurrentProject("md")}>导出 Markdown</button>
-                  </div>
                   <details className="settings-advanced">
                     <summary>本地数据与诊断</summary>
                     <dl><dt>数据目录</dt><dd>{appStatus.dataRoot}</dd><dt>数据库</dt><dd>Schema v{appStatus.schemaVersion} · {appStatus.databaseStatus}</dd></dl>
@@ -1674,6 +1670,16 @@ export function Workspace({
               ) : null}
               {settingsSection === "backup" ? (
                 <>
+                  <h3>当前项目导出</h3>
+                  <div className="button-row">
+                    <button type="button" disabled={busy || !currentProjectId} onClick={() => void exportCurrentProject("json")}>导出 JSON</button>
+                    <button className="secondary" type="button" disabled={busy || !currentProjectId} onClick={() => void exportCurrentProject("md")}>导出 Markdown</button>
+                  </div>
+                  <label className="settings-toggle">
+                    <span><strong>包含研究板图片</strong><small>勾选后仅复制当前项目研究板实际使用的图片，并在导出文档中写入相对路径。</small></span>
+                    <input type="checkbox" checked={exportWithImages} onChange={(event) => setExportWithImages(event.target.checked)} />
+                  </label>
+                  <h3>数据库备份</h3>
                   <button type="button" disabled={busy} onClick={() => void onManualBackup()}>创建手动备份</button>
                   {backupMessage ? <div className="notice is-success">{backupMessage}</div> : null}
                   <p className="muted">恢复前会自动保存当前数据库，并要求两次确认。</p>

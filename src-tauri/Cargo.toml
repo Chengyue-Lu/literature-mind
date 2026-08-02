@@ -1,6 +1,6 @@
 [package]
 name = "literature-mind"
-version = "0.13.1"
+version = "1.0.0"
 description = "Local-first literature knowledge graph for Windows"
 edition = "2021"
 rust-version = "1.85"

@@ -13,8 +13,12 @@ pub fn export_project_json(
     connection: &Connection,
     paths: &DataPaths,
     project_id: &str,
+    include_images: bool,
 ) -> Result<ExportInfo, AppError> {
-    let document = build_project_document(connection, project_id)?;
+    let mut document = build_project_document(connection, project_id)?;
+    if include_images {
+        return write_export_with_images(paths, project_id, "json", &mut document);
+    }
     let content = serde_json::to_vec_pretty(&document)
         .map_err(|error| AppError::Export(error.to_string()))?;
     write_export(paths, project_id, "json", &content)
@@ -24,8 +28,12 @@ pub fn export_project_markdown(
     connection: &Connection,
     paths: &DataPaths,
     project_id: &str,
+    include_images: bool,
 ) -> Result<ExportInfo, AppError> {
-    let document = build_project_document(connection, project_id)?;
+    let mut document = build_project_document(connection, project_id)?;
+    if include_images {
+        return write_export_with_images(paths, project_id, "md", &mut document);
+    }
     let content = render_markdown(&document);
     write_export(paths, project_id, "md", content.as_bytes())
 }
@@ -308,7 +316,7 @@ fn write_export(
     let safe_id = project_id.chars().take(12).collect::<String>();
     let name = format!(
         "project-{safe_id}-{}.{}",
-        exported_at.format("%Y%m%d-%H%M%S-%3f"),
+        exported_at.format("%Y%m%d-%H%M%S-%6f"),
         extension
     );
     let path = paths.exports.join(name);
@@ -327,6 +335,114 @@ fn write_export(
         size_bytes: content.len() as u64,
         exported_at: exported_at.to_rfc3339(),
     })
+}
+
+fn write_export_with_images(
+    paths: &DataPaths,
+    project_id: &str,
+    extension: &str,
+    document: &mut Value,
+) -> Result<ExportInfo, AppError> {
+    fs::create_dir_all(&paths.exports).map_err(|error| AppError::Io {
+        context: format!("无法创建导出目录 {}", paths.exports.display()),
+        source: error,
+    })?;
+    let exported_at = Utc::now();
+    let safe_id = project_id.chars().take(12).collect::<String>();
+    let package_name = format!(
+        "project-{safe_id}-{}",
+        exported_at.format("%Y%m%d-%H%M%S-%6f")
+    );
+    let package_path = paths.exports.join(&package_name);
+    let temporary_path = paths.exports.join(format!(".{package_name}.tmp"));
+    let images_path = temporary_path.join("images");
+    fs::create_dir_all(&images_path).map_err(|error| AppError::Io {
+        context: format!("无法创建图片导出目录 {}", images_path.display()),
+        source: error,
+    })?;
+
+    let result = (|| {
+        let image_size = copy_export_images(paths, &images_path, document)?;
+        let content = match extension {
+            "json" => serde_json::to_vec_pretty(document)
+                .map_err(|error| AppError::Export(error.to_string()))?,
+            "md" => render_markdown(document).into_bytes(),
+            value => return Err(AppError::Export(format!("不支持的导出格式：{value}"))),
+        };
+        let temporary_document = temporary_path.join(format!("project.{extension}"));
+        fs::write(&temporary_document, &content).map_err(|error| AppError::Io {
+            context: format!("无法写入导出文档 {}", temporary_document.display()),
+            source: error,
+        })?;
+        fs::rename(&temporary_path, &package_path).map_err(|error| AppError::Io {
+            context: format!("无法完成图片导出包 {}", package_path.display()),
+            source: error,
+        })?;
+        Ok(ExportInfo {
+            format: extension.to_string(),
+            path: package_path
+                .join(format!("project.{extension}"))
+                .display()
+                .to_string(),
+            size_bytes: content.len() as u64 + image_size,
+            exported_at: exported_at.to_rfc3339(),
+        })
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&temporary_path);
+    }
+    result
+}
+
+fn copy_export_images(
+    paths: &DataPaths,
+    images_path: &std::path::Path,
+    document: &mut Value,
+) -> Result<u64, AppError> {
+    let assets_root = fs::canonicalize(&paths.assets).map_err(|error| AppError::Io {
+        context: format!("无法定位图片资产目录 {}", paths.assets.display()),
+        source: error,
+    })?;
+    let assets = document
+        .get_mut("researchAssets")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| AppError::Export("项目导出缺少研究板图片资产清单".to_string()))?;
+    let mut total_size = 0_u64;
+    for asset in assets {
+        let relative_path = asset
+            .get("relativePath")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| AppError::Export("研究板图片缺少本地相对路径".to_string()))?;
+        let source =
+            fs::canonicalize(paths.root.join(relative_path)).map_err(|error| AppError::Io {
+                context: format!("无法读取研究板图片 {}", relative_path),
+                source: error,
+            })?;
+        if !source.starts_with(&assets_root) || !source.is_file() {
+            return Err(AppError::Export(format!(
+                "研究板图片路径不在受管资产目录中：{}",
+                source.display()
+            )));
+        }
+        let file_name = source.file_name().ok_or_else(|| {
+            AppError::Export(format!("研究板图片文件名无效：{}", source.display()))
+        })?;
+        let destination = images_path.join(file_name);
+        let copied = fs::copy(&source, &destination).map_err(|error| AppError::Io {
+            context: format!("无法复制研究板图片 {}", source.display()),
+            source: error,
+        })?;
+        total_size += copied;
+        if let Some(object) = asset.as_object_mut() {
+            object.insert(
+                "exportRelativePath".to_string(),
+                json!(format!("images/{}", file_name.to_string_lossy())),
+            );
+        }
+    }
+    Ok(total_size)
 }
 
 fn render_markdown(document: &Value) -> String {
@@ -422,7 +538,20 @@ fn render_markdown(document: &Value) -> String {
                     ));
                 }
                 if !text(&item, "assetId").is_empty() {
-                    output.push_str(&format!("_本地图片资产：`{}`_\n\n", text(&item, "assetId")));
+                    let asset_id = text(&item, "assetId");
+                    let exported_image = document["researchAssets"]
+                        .as_array()
+                        .and_then(|assets| {
+                            assets.iter().find(|asset| text(asset, "id") == asset_id)
+                        })
+                        .map(|asset| text(asset, "exportRelativePath"))
+                        .filter(|path| !path.is_empty());
+                    if let Some(path) = exported_image {
+                        let alt = text(&item, "title").replace(']', "\\]");
+                        output.push_str(&format!("![{alt}]({path})\n\n"));
+                    } else {
+                        output.push_str(&format!("_本地图片资产：`{asset_id}`_\n\n"));
+                    }
                 }
             }
         }
@@ -715,10 +844,11 @@ mod tests {
             )
             .expect("attachment should insert");
 
-        let json_info = export_project_json(&runtime.connection, &paths, "project-export")
+        let json_info = export_project_json(&runtime.connection, &paths, "project-export", false)
             .expect("JSON should export");
-        let markdown_info = export_project_markdown(&runtime.connection, &paths, "project-export")
-            .expect("Markdown should export");
+        let markdown_info =
+            export_project_markdown(&runtime.connection, &paths, "project-export", false)
+                .expect("Markdown should export");
         let raw = fs::read_to_string(&json_info.path).expect("JSON should read");
         let document: serde_json::Value = serde_json::from_str(&raw).expect("JSON should parse");
         assert_eq!(document["project"]["name"], "Export project");
@@ -752,6 +882,80 @@ mod tests {
         ] {
             assert!(markdown.contains(expected), "missing {expected}");
         }
+        drop(runtime);
+        fs::remove_dir_all(selected).expect("test should clean");
+    }
+
+    #[test]
+    fn optional_image_export_copies_only_referenced_assets_and_writes_relative_links() {
+        let selected =
+            std::env::temp_dir().join(format!("literature-mind-image-export-{}", Uuid::new_v4()));
+        let paths = DataPaths::from_selected_root(&selected).expect("root should validate");
+        paths.ensure_layout().expect("layout should create");
+        let original_dir = paths.assets.join("original");
+        fs::create_dir_all(&original_dir).expect("original asset directory should create");
+        fs::write(original_dir.join("board-image.png"), b"project-image")
+            .expect("image fixture should write");
+        fs::write(original_dir.join("unused-image.png"), b"unused-image")
+            .expect("unused image fixture should write");
+        let runtime = initialize_database(&paths).expect("database should initialize");
+        runtime
+            .connection
+            .execute_batch(
+                "INSERT INTO projects(id, name, created_at, updated_at)
+             VALUES ('project-images', 'Image project', 'now', 'now');
+             INSERT INTO research_boards(id, project_id, name, created_at, updated_at)
+             VALUES ('board-images', 'project-images', 'Image board', 'now', 'now');
+             INSERT INTO research_assets(
+               id, content_hash, relative_path, mime_type, size_bytes, width, height,
+               original_name, created_at
+             ) VALUES (
+               'asset-used', 'hash-used', 'assets/original/board-image.png', 'image/png',
+               13, 320, 180, 'board-image.png', 'now'
+             ), (
+               'asset-unused', 'hash-unused', 'assets/original/unused-image.png', 'image/png',
+               12, 320, 180, 'unused-image.png', 'now'
+             );
+             INSERT INTO research_board_items(
+               id, board_id, item_type, asset_id, title, x, y, width, height, created_at, updated_at
+             ) VALUES (
+               'image-card', 'board-images', 'image', 'asset-used', '实验装置',
+               40, 60, 320, 180, 'now', 'now'
+             );",
+            )
+            .expect("image export fixture should insert");
+
+        let lightweight = export_project_json(&runtime.connection, &paths, "project-images", false)
+            .expect("lightweight JSON should export");
+        let lightweight_raw =
+            fs::read_to_string(&lightweight.path).expect("lightweight JSON should read");
+        assert!(!lightweight_raw.contains("exportRelativePath"));
+
+        let bundled_json = export_project_json(&runtime.connection, &paths, "project-images", true)
+            .expect("image JSON should export");
+        let bundled_raw = fs::read_to_string(&bundled_json.path).expect("bundled JSON should read");
+        let bundled_document: serde_json::Value =
+            serde_json::from_str(&bundled_raw).expect("bundled JSON should parse");
+        assert_eq!(
+            bundled_document["researchAssets"][0]["exportRelativePath"],
+            "images/board-image.png"
+        );
+        let bundle_dir = std::path::Path::new(&bundled_json.path)
+            .parent()
+            .expect("bundle should have directory");
+        assert_eq!(
+            fs::read(bundle_dir.join("images/board-image.png")).expect("bundled image should read"),
+            b"project-image"
+        );
+        assert!(!bundle_dir.join("images/unused-image.png").exists());
+
+        let bundled_markdown =
+            export_project_markdown(&runtime.connection, &paths, "project-images", true)
+                .expect("image Markdown should export");
+        let markdown =
+            fs::read_to_string(&bundled_markdown.path).expect("bundled Markdown should read");
+        assert!(markdown.contains("![实验装置](images/board-image.png)"));
+
         drop(runtime);
         fs::remove_dir_all(selected).expect("test should clean");
     }

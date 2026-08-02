@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.mocked(boardApi.deleteBoard).mockResolvedValue(undefined);
   vi.mocked(boardApi.saveViewport).mockResolvedValue(undefined);
   vi.mocked(boardApi.deleteItem).mockResolvedValue(undefined);
+  vi.mocked(boardApi.deleteEdge).mockResolvedValue(undefined);
   vi.mocked(boardApi.deleteSource).mockResolvedValue(undefined);
   vi.mocked(boardApi.updateItem).mockImplementation(async (input) => input);
   vi.mocked(boardApi.listSourceOptions).mockResolvedValue([]);
@@ -180,6 +181,22 @@ test("research board uses translated paper titles and curved edge paths", async 
   expect(document.querySelector(".research-board-edges line")).toBeNull();
 });
 
+test("a semantic edge can be selected and deleted with the Delete key", async () => {
+  vi.mocked(boardApi.getBoard).mockResolvedValue({
+    ...board,
+    edges: [{ id: "edge-1", boardId: "board-1", sourceItemId: "item-paper", targetItemId: "item-note", relationType: "supports", label: "", createdAt: "now", updatedAt: "now" }],
+  });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<ResearchBoardWorkspace projectId="project-1" projectName="项目 Alpha" moduleId={null} modules={[]} availableTargets={[]} onOpenReference={vi.fn()} />);
+
+  fireEvent.pointerDown(await screen.findByRole("button", { name: "连接：支持" }));
+  expect(screen.getByRole("button", { name: "删除连接" })).toBeInTheDocument();
+  fireEvent.keyDown(document.querySelector(".research-board-viewport") as HTMLElement, { key: "Delete" });
+
+  await waitFor(() => expect(boardApi.deleteEdge).toHaveBeenCalledWith("edge-1"));
+  confirm.mockRestore();
+});
+
 const sourceCard = {
   ...board.items[1]!,
   id: "item-source",
@@ -204,8 +221,9 @@ const sourceCard = {
   }],
 };
 
-test("docked source cards remain visible and are laid out below their paper", async () => {
-  const laidOut = layoutDockedBoardItems([...board.items, sourceCard]);
+test("docked source cards remain visible directly below their paper without searching for blank space", async () => {
+  const obstacle = { ...board.items[1]!, id: "item-obstacle", x: 60, y: 250, width: 340, height: 300 };
+  const laidOut = layoutDockedBoardItems([...board.items, obstacle, sourceCard]);
   const child = laidOut.find((item) => item.id === "item-source")!;
   expect(child.x).toBe(80);
   expect(child.y).toBe(266);
@@ -214,6 +232,25 @@ test("docked source cards remain visible and are laid out below their paper", as
   render(<ResearchBoardWorkspace projectId="project-1" projectName="项目 Alpha" moduleId={null} modules={[]} availableTargets={[]} onOpenReference={vi.fn()} />);
   expect(await screen.findByText("这一内容应始终显示")).toBeVisible();
   expect(screen.getByText("核心发现").closest("article")).toHaveClass("is-source-conclusion", "is-docked");
+});
+
+test("multiple docked source cards keep their own heights and stack without overlap", () => {
+  const secondSourceCard = {
+    ...sourceCard,
+    id: "item-source-2",
+    title: "补充发现",
+    height: 90,
+    dockOrder: 1,
+    sources: [],
+  };
+
+  const laidOut = layoutDockedBoardItems([...board.items, secondSourceCard, sourceCard]);
+  const first = laidOut.find((item) => item.id === "item-source")!;
+  const second = laidOut.find((item) => item.id === "item-source-2")!;
+
+  expect(first.height).toBe(118);
+  expect(second.height).toBe(90);
+  expect(second.y).toBeGreaterThanOrEqual(first.y + first.height + 10);
 });
 
 test("resizing saves the final geometry instead of the stale pre-drag size", async () => {

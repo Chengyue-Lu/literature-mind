@@ -691,15 +691,26 @@ mod tests {
         drop(legacy);
 
         let runtime = initialize_database(&paths).expect("v15 migration should succeed");
-        let migrated: (String, String, i64, String, String) = runtime.connection.query_row(
-            "SELECT item.parent_item_id, item.layout_mode, item.dock_order,
+        let migrated: (String, String, i64, String, String) = runtime
+            .connection
+            .query_row(
+                "SELECT item.parent_item_id, item.layout_mode, item.dock_order,
                     source.board_item_id, source.source_kind
              FROM research_board_item_sources source
              JOIN research_board_items item ON item.id = source.board_item_id
              WHERE source.id = 'source-v14'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
-        ).expect("migrated source card should load");
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .expect("migrated source card should load");
         assert_eq!(migrated.0, "paper-card-v14");
         assert_eq!(migrated.1, "docked");
         assert_eq!(migrated.2, 0);

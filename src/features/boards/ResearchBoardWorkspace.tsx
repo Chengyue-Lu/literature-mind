@@ -116,17 +116,8 @@ function boardEdgeGeometry(source: ResearchBoardItem, target: ResearchBoardItem)
   };
 }
 
-function intersects(a: Pick<ResearchBoardItem, "x" | "y" | "width" | "height">, b: Pick<ResearchBoardItem, "x" | "y" | "width" | "height">, padding = 0) {
-  return a.x < b.x + b.width + padding
-    && a.x + a.width + padding > b.x
-    && a.y < b.y + b.height + padding
-    && a.y + a.height + padding > b.y;
-}
-
 export function layoutDockedBoardItems(items: ResearchBoardItem[]): ResearchBoardItem[] {
   const rendered = items.map((item) => ({ ...item }));
-  const renderedById = new Map(rendered.map((item) => [item.id, item]));
-  const rawById = new Map(items.map((item) => [item.id, item]));
   for (const parent of rendered.filter((item) => item.itemType === "paper")) {
     const children = rendered
       .filter((item) => item.parentItemId === parent.id && item.layoutMode === "docked")
@@ -135,17 +126,6 @@ export function layoutDockedBoardItems(items: ResearchBoardItem[]): ResearchBoar
     for (const child of children) {
       child.x = parent.x + Math.max(0, (parent.width - child.width) / 2);
       child.y = nextY;
-      const obstacles = [...renderedById.values()].filter((candidate) => {
-        const raw = rawById.get(candidate.id);
-        return candidate.id !== parent.id
-          && candidate.id !== child.id
-          && !(raw?.parentItemId === parent.id && raw.layoutMode === "docked");
-      });
-      for (let attempt = 0; attempt < 24; attempt += 1) {
-        const collision = obstacles.find((candidate) => intersects(child, candidate, 10));
-        if (!collision) break;
-        child.y = collision.y + collision.height + DOCK_GAP;
-      }
       nextY = child.y + child.height + DOCK_GAP;
     }
   }
@@ -182,6 +162,7 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
   const [summaries, setSummaries] = useState<ResearchBoardSummary[]>([]);
   const [board, setBoard] = useState<ResearchBoard | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
@@ -243,6 +224,7 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
     setBoardDescriptionDraft(loadedBoard.description);
     setBoardModuleIdDraft(loadedBoard.moduleId);
     setSelectedItemId(null);
+    setSelectedEdgeId(null);
     setConnectSourceId(null);
     setBoardSettingsOpen(true);
     setContextMenu(null);
@@ -297,7 +279,10 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
   const displayItems = useMemo(() => layoutDockedBoardItems(board?.items ?? []), [board?.items]);
   const displayItemsById = useMemo(() => new Map(displayItems.map((item) => [item.id, item])), [displayItems]);
   const selectedItem = useMemo(() => board?.items.find((item) => item.id === selectedItemId) ?? null, [board, selectedItemId]);
+  const selectedEdge = useMemo(() => board?.edges.find((edge) => edge.id === selectedEdgeId) ?? null, [board, selectedEdgeId]);
   const selectedDisplayItem = selectedItemId ? displayItemsById.get(selectedItemId) ?? null : null;
+  const selectedEdgeSource = selectedEdge ? displayItemsById.get(selectedEdge.sourceItemId) ?? null : null;
+  const selectedEdgeTarget = selectedEdge ? displayItemsById.get(selectedEdge.targetItemId) ?? null : null;
   const boardModuleName = board?.moduleId ? modules.find((module) => module.id === board.moduleId)?.name ?? "模块已移除" : "整个项目";
   const targetResults = useMemo(() => {
     const query = pickerQuery.trim().toLocaleLowerCase();
@@ -650,6 +635,18 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
     } catch (reason) { setError(toErrorMessage(reason)); }
   };
 
+  const deleteSelectedEdge = async () => {
+    if (!selectedEdge || !board) return;
+    if (!window.confirm("删除这条连接？两端卡片不会被删除。")) return;
+    try {
+      await boardApi.deleteEdge(selectedEdge.id);
+      setBoard({ ...board, edges: board.edges.filter((edge) => edge.id !== selectedEdge.id) });
+      setSelectedEdgeId(null);
+      setBoardSettingsOpen(true);
+      setStatus("连接已删除");
+    } catch (reason) { setError(toErrorMessage(reason)); }
+  };
+
   const openContentComposer = (paperItemId: string, kind: KnowledgeEntryType | "paper_note") => {
     setContentComposer({ paperItemId, kind });
     setContentTitle(SOURCE_KIND_LABELS[kind]);
@@ -763,6 +760,7 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
   const selectOrConnect = async (item: ResearchBoardItem) => {
     if (!connectSourceId) {
       setSelectedItemId(item.id);
+      setSelectedEdgeId(null);
       setBoardSettingsOpen(false);
       setInspectorCollapsed(false);
       return;
@@ -826,7 +824,7 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
     <header className="research-board-toolbar">
       <div><span className="eyebrow">Research board / beta</span><select aria-label="选择研究板" value={board.id} onChange={(event) => void reloadSummaries(event.target.value)}>{summaries.map((summary) => <option value={summary.id} key={summary.id}>{summary.name} · {summary.itemCount}</option>)}</select></div>
       <div className="board-context-badge" title={`项目：${projectName} / 范围：${boardModuleName}`}><span>项目</span><strong>{projectName}</strong><i>／ {boardModuleName}</i></div>
-      <button className={boardSettingsOpen || !selectedItem ? "is-active" : "secondary"} type="button" onClick={() => { setBoardSettingsOpen(true); setSelectedItemId(null); setInspectorCollapsed(false); }}>研究板设置</button>
+      <button className={boardSettingsOpen || (!selectedItem && !selectedEdge) ? "is-active" : "secondary"} type="button" onClick={() => { setBoardSettingsOpen(true); setSelectedItemId(null); setSelectedEdgeId(null); setInspectorCollapsed(false); }}>研究板设置</button>
       <button className="secondary" type="button" onClick={() => { setNewName("新研究板"); setNewModuleId(moduleId); setCreateOpen(true); }}>+ 新研究板</button>
       <button className={addMenuOpen ? "is-active" : "secondary"} type="button" onClick={() => { setAddMenuOpen((current) => !current); setPickerOpen(false); }}>+ 添加</button>
       <button className={connectSourceId ? "is-active" : "secondary"} type="button" onClick={() => {
@@ -895,12 +893,22 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
               setBoardSettingsOpen(true);
               return;
             }
+            if (selectedEdgeId) {
+              setSelectedEdgeId(null);
+              setBoardSettingsOpen(true);
+              return;
+            }
             onNavigateUp?.();
             return;
           }
           if ((event.key === "Delete" || event.key === "Backspace") && selectedItemId) {
             event.preventDefault();
             void deleteSelectedItem();
+            return;
+          }
+          if ((event.key === "Delete" || event.key === "Backspace") && selectedEdgeId) {
+            event.preventDefault();
+            void deleteSelectedEdge();
           }
         }}
         onWheel={(event) => {
@@ -919,6 +927,7 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
           if (event.button !== 0 || !(event.target === event.currentTarget || target.classList.contains("research-board-world") || target.classList.contains("research-board-edges"))) return;
           event.currentTarget.focus();
           setSelectedItemId(null);
+          setSelectedEdgeId(null);
           setBoardSettingsOpen(true);
           setAddMenuOpen(false);
           setPickerOpen(false);
@@ -945,7 +954,30 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
           <svg className="research-board-edges" viewBox={`0 0 ${BOARD_WIDTH} ${BOARD_HEIGHT}`}>
             <defs><marker id="board-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" /></marker></defs>
             {structuralPaths.map(({ item, geometry }) => <g key={`parent-${item.id}`} className="is-structural"><path d={geometry.path} /></g>)}
-            {edgePaths.map(({ edge, geometry }) => <g key={edge.id} className={`is-${edge.relationType}`}><path d={geometry.path} markerEnd="url(#board-arrow)" /><text x={geometry.labelX} y={geometry.labelY - 7}>{edge.label || RELATION_LABELS[edge.relationType]}</text></g>)}
+            {edgePaths.map(({ edge, geometry }) => <g
+              key={edge.id}
+              className={`board-semantic-edge is-${edge.relationType}${selectedEdgeId === edge.id ? " is-selected" : ""}`}
+              role="button"
+              tabIndex={0}
+              aria-label={`连接：${edge.label || RELATION_LABELS[edge.relationType]}`}
+              onPointerDown={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                viewportRef.current?.focus();
+                setSelectedEdgeId(edge.id);
+                setSelectedItemId(null);
+                setBoardSettingsOpen(false);
+                setInspectorCollapsed(false);
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setSelectedEdgeId(edge.id);
+                setSelectedItemId(null);
+                setBoardSettingsOpen(false);
+                setInspectorCollapsed(false);
+              }}
+            ><title>点击选择连接，按 Delete 删除</title><path className="board-edge-hit-area" d={geometry.path} /><path className="board-edge-line" d={geometry.path} markerEnd="url(#board-arrow)" /><text x={geometry.labelX} y={geometry.labelY - 7}>{edge.label || RELATION_LABELS[edge.relationType]}</text></g>)}
           </svg>
           {displayItems.map((item) => <article
             className={`research-board-item is-${item.itemType}${item.sources.length ? ` is-source-card is-source-${item.sources[0]?.sourceKind ?? "paper_note"}` : ""}${item.layoutMode === "docked" ? " is-docked" : ""}${item.resourceKind ? ` is-resource-${item.resourceKind}` : ""}${selectedItemId === item.id ? " is-selected" : ""}${connectSourceId === item.id ? " is-connect-source" : ""}${dockPreviewParentId === item.id ? " is-dock-target" : ""}${item.referenceMissing ? " is-reference-missing" : ""}`}
@@ -1080,7 +1112,19 @@ export function ResearchBoardWorkspace({ projectId, projectName, moduleId, modul
         </div> : null}
       </div>
       <aside className="research-board-inspector" aria-hidden={inspectorCollapsed}>
-        {selectedItem && !boardSettingsOpen ? <>
+        {selectedEdge && !boardSettingsOpen ? <>
+          <span className="eyebrow">Board connection</span><h2>{selectedEdge.label || RELATION_LABELS[selectedEdge.relationType]}</h2>
+          <section className="board-edge-inspector">
+            <dl>
+              <dt>起点</dt><dd>{selectedEdgeSource ? itemHeading(selectedEdgeSource) : "已失效"}</dd>
+              <dt>终点</dt><dd>{selectedEdgeTarget ? itemHeading(selectedEdgeTarget) : "已失效"}</dd>
+              <dt>类型</dt><dd>{RELATION_LABELS[selectedEdge.relationType]}</dd>
+            </dl>
+            <p>这条连接只属于当前研究板，删除不会影响两端卡片或项目级关系。</p>
+            <button className="danger" type="button" onClick={() => void deleteSelectedEdge()}>删除连接</button>
+            <small>也可以选中连接后按 Delete。</small>
+          </section>
+        </> : selectedItem && !boardSettingsOpen ? <>
           <span className="eyebrow">{selectedItem.sources[0] ? itemTypeLabel(selectedItem) : "Board item"}</span><h2>{itemHeading(selectedDisplayItem ?? selectedItem)}</h2>
           {selectedItem.sources[0] ? <section className="board-source-editor">
             {selectedItem.sources.map((source) => <div key={source.id}>

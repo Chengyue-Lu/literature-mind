@@ -4,14 +4,14 @@
 
 ## 当前自动化基线
 
-0.13.1 当前基线：
+1.0.0 当前基线：
 
 - TypeScript 严格检查和 Vite 生产构建通过。
-- 13 个前端测试文件、36 项测试通过。
-- 68 项 Rust 测试通过。
-- Zotero 插件 22 项逻辑、运行时接口与清单测试、脚本语法检查和 XPI 构建通过。
-- 当前 schema version 为 13。
-- Windows release EXE 已使用既有真实数据根复核启动、schema 升级、项目往返切换、论文工作台与研究板入口；复核未写入测试数据。
+- 13 个前端测试文件、45 项测试通过。
+- 72 项 Rust 测试通过。
+- Zotero 插件 23 项逻辑、运行时接口与清单测试通过；脚本语法检查和 XPI 构建沿用发布检查流程。
+- 当前 schema version 为 15。
+- Windows 1.0.0 release EXE 与 NSIS 安装包构建通过；发布验收采用现有数据根启动、覆盖安装和高频研究板路径的人工冒烟结果。
 
 ## 日常验证
 
@@ -60,7 +60,7 @@ powershell -ExecutionPolicy Bypass -File zotero-plugin/build.ps1
 ```powershell
 pnpm tauri build
 Get-FileHash src-tauri/target/release/literature-mind.exe -Algorithm SHA256
-Get-FileHash src-tauri/target/release/bundle/nsis/LiteratureMind_0.13.1_x64-setup.exe -Algorithm SHA256
+Get-FileHash src-tauri/target/release/bundle/nsis/LiteratureMind_1.0.0_x64-setup.exe -Algorithm SHA256
 Get-FileHash zotero-plugin/dist/LiteratureMind-Zotero-0.2.3.xpi -Algorithm SHA256
 ```
 
