@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "LiteratureMind",
-  "version": "0.13.1",
+  "version": "1.0.0",
   "identifier": "cn.literaturemind.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",

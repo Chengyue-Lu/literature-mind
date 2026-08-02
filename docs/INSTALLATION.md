@@ -1,4 +1,4 @@
-# LiteratureMind 0.13.1 安装与数据目录说明
+# LiteratureMind 1.0.0 安装与数据目录说明
 
 ## 系统要求
 
@@ -11,10 +11,10 @@
 推荐运行：
 
 ```text
-src-tauri\target\release\bundle\nsis\LiteratureMind_0.13.1_x64-setup.exe
+src-tauri\target\release\bundle\nsis\LiteratureMind_1.0.0_x64-setup.exe
 ```
 
-安装包使用当前用户模式，不要求把科研数据库放入安装目录。当前 0.13.1 未使用代码签名证书，Windows SmartScreen 可能显示“未知发布者”；请核对下方 SHA-256 后再运行。
+安装包使用当前用户模式，不要求把科研数据库放入安装目录。当前 1.0.0 未使用代码签名证书，Windows SmartScreen 可能显示“未知发布者”；请核对下方 SHA-256 后再运行。
 
 也可将 `src-tauri\target\release\literature-mind.exe` 复制到用户有写权限的固定目录，作为便携版本运行。便携版本旁会保存一个很小的 `literaturemind.root.json` 定位文件。
 
@@ -59,7 +59,9 @@ zotero-plugin\dist\LiteratureMind-Zotero-0.2.3.xpi
 ## 更新、移动与卸载
 
 - 更新前建议在设置页创建手动备份。
-- 0.13.1 修复 Zotero 插件设置页初始化卡住和 Windows 来源回溯无法唤起 Zotero 的问题；数据库 schema 仍为 v13。
+- 1.0.0 正式冻结当前核心工作流；数据库继续使用 schema v15，不新增迁移，既有 0.14.0 数据可直接打开。
+- 0.14.0 将数据库升级到 schema v15：研究板支持链接/本机文件资源，并将原来嵌在文献卡内的投递内容迁移为可挂载或自由排布的独立子卡。项目 JSON/Markdown 导出可选择复制实际引用的研究板图片并使用相对路径。
+- 0.13.1 修复 Zotero 插件设置页初始化卡住和 Windows 来源回溯无法唤起 Zotero 的问题；数据库 schema 为 v13。
 - 0.13.0 将数据库升级到 schema v13，为 Zotero PDF 划线关键条目增加结构化来源、页码和批注定位。旧库升级前会自动创建并校验数据库备份，原有关键条目内容保持不变。
 - 0.12.0 将数据库升级到 schema v12，为研究板增加关键条目/论文笔记稳定引用、来源跟随和冻结快照。
 - 0.10.1 将数据库升级到 schema v11，增加独立笔记分栏归属与项目文献标签。若从旧版本更新，升级前会自动创建并校验数据库备份，再依次执行尚未应用的前向迁移；原有项目、模块、文献、笔记、研究板、图谱位置与设置保持不变。旧的非默认项目角色会迁移为项目标签，默认 `supporting` 不生成无意义标签。
@@ -74,13 +76,13 @@ zotero-plugin\dist\LiteratureMind-Zotero-0.2.3.xpi
 
 ```text
 literature-mind.exe
-SHA-256 D4474F7BD48BAC32D5FBF5ADD68C1FE8BDD2D638934A6677BBB4A972B5D26E5A
+SHA-256 6AC0DB29D677D767ED99AA2C76379DC71572A93407D2AABD3DE553E249058DB9
 
-LiteratureMind_0.13.1_x64-setup.exe
-SHA-256 DB0674C14718523485E35325B8DB9C214D423D5B319872463EBCAA42538BCCE2
+LiteratureMind_1.0.0_x64-setup.exe
+SHA-256 5120296552EFDAE53B01B8E3B063B80714BD3A9829D97F42BFE530FA07386EDA
 
 LiteratureMind-Zotero-0.2.3.xpi
-SHA-256 A4B045E8194862CB1A478CFC29AD3508E52C07703C6E122A167E629CF85FAF3B
+SHA-256 DF01C1BDD1E665104B40F5CE3A9DC70FB2392868A3F4EE1B04D334FE3071F273
 ```
 
 若重新构建，哈希会变化，应以新构建后 `Get-FileHash` 的结果为准。

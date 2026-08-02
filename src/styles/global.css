@@ -1173,6 +1173,11 @@ button.danger:hover:not(:disabled) { background: #332120; }
 .research-board-edges .is-opposes marker path { fill: #c77e7e; }
 .research-board-edges .is-source > path { stroke: #7d9fba; }
 .research-board-edges .is-method > path { stroke: #b296c1; }
+.research-board-edges .board-semantic-edge { pointer-events: auto; cursor: pointer; }
+.research-board-edges .board-edge-hit-area { stroke: transparent; stroke-width: 18; pointer-events: stroke; }
+.research-board-edges .board-edge-line, .research-board-edges .board-semantic-edge text { pointer-events: none; }
+.research-board-edges .board-semantic-edge.is-selected .board-edge-line { stroke: #d4b3e3; stroke-width: 3; opacity: 1; filter: drop-shadow(0 0 5px #b889ce99); }
+.research-board-edges .board-semantic-edge.is-selected text { fill: #e3cee9; }
 .research-board-item { position: absolute; z-index: 2; min-width: 80px; min-height: 60px; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; padding: 12px; border: 1px solid #48564f; border-radius: 9px; color: #c9d2cc; background: linear-gradient(145deg, #1a211e, #141916); box-shadow: 0 8px 24px #0005; cursor: move; user-select: none; }
 .research-board-item:hover { border-color: #718479; filter: brightness(1.08); }
 .research-board-item.is-selected { border-color: #aa8cbb; box-shadow: 0 0 0 2px #aa8cbb44, 0 12px 32px #0008; }
@@ -1257,6 +1262,8 @@ button.danger:hover:not(:disabled) { background: #332120; }
 .research-board-inspector dd { margin: 0; color: #b9c3bd; }
 .board-paper-name, .board-resource-inspector { display: grid; gap: 5px; padding: 9px; border: 1px solid #34423b; background: #0f1412; }
 .board-source-editor { display: grid; gap: 8px; }
+.board-edge-inspector { display: grid; gap: 10px; }
+.board-edge-inspector p, .board-edge-inspector small { margin: 0; color: #7f8e86; font-size: calc(8px * var(--ui-font-scale, 1)); line-height: 1.5; }
 .board-source-editor > div { display: grid; gap: 7px; }
 .board-source-state { display: flex; justify-content: space-between; gap: 8px; padding: 7px 8px; border: 1px solid #35443c; color: #8fa299; background: #101613; font-size: calc(8px * var(--ui-font-scale, 1)); }
 .board-source-state i { color: #aa96b5; font-style: normal; }

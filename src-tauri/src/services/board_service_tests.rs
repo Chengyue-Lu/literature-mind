@@ -340,7 +340,10 @@ fn research_board_sources_follow_freeze_attach_and_survive_missing_origins() {
         .iter()
         .find(|item| !item.sources.is_empty())
         .expect("docked source card should exist");
-    assert_eq!(source_card.parent_item_id.as_deref(), Some(paper_item.id.as_str()));
+    assert_eq!(
+        source_card.parent_item_id.as_deref(),
+        Some(paper_item.id.as_str())
+    );
     assert_eq!(source_card.layout_mode, "docked");
     assert_eq!(source_card.sources[0].source_kind, "conclusion");
     assert_eq!(source_card.sources[0].title, "初始结论");
@@ -363,9 +366,16 @@ fn research_board_sources_follow_freeze_attach_and_survive_missing_origins() {
     let note_card = attached
         .items
         .iter()
-        .find(|item| item.sources.iter().any(|source| source.source_id == "paper-note-board"))
+        .find(|item| {
+            item.sources
+                .iter()
+                .any(|source| source.source_id == "paper-note-board")
+        })
         .expect("paper note should become a child card");
-    assert_eq!(note_card.parent_item_id.as_deref(), Some(paper_item.id.as_str()));
+    assert_eq!(
+        note_card.parent_item_id.as_deref(),
+        Some(paper_item.id.as_str())
+    );
     assert_eq!(note_card.layout_mode, "docked");
     assert_eq!(note_card.sources[0].source_kind, "paper_note");
     assert!(deliver_source(

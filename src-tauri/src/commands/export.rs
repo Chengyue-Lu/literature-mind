@@ -7,6 +7,7 @@ use crate::state::AppState;
 #[tauri::command]
 pub fn export_project_json(
     project_id: String,
+    include_images: bool,
     state: State<'_, AppState>,
 ) -> Result<ExportInfo, String> {
     state
@@ -15,6 +16,7 @@ pub fn export_project_json(
                 &runtime.database.connection,
                 &runtime.paths,
                 &project_id,
+                include_images,
             )
         })
         .map_err(|error| {
@@ -26,6 +28,7 @@ pub fn export_project_json(
 #[tauri::command]
 pub fn export_project_markdown(
     project_id: String,
+    include_images: bool,
     state: State<'_, AppState>,
 ) -> Result<ExportInfo, String> {
     state
@@ -34,6 +37,7 @@ pub fn export_project_markdown(
                 &runtime.database.connection,
                 &runtime.paths,
                 &project_id,
+                include_images,
             )
         })
         .map_err(|error| {

@@ -55,10 +55,10 @@ export function cancelPluginPairing(): Promise<PluginBridgeInfo> {
   return invoke<PluginBridgeInfo>("cancel_plugin_pairing");
 }
 
-export function exportProjectJson(projectId: string): Promise<ExportInfo> {
-  return invoke<ExportInfo>("export_project_json", { projectId });
+export function exportProjectJson(projectId: string, includeImages = false): Promise<ExportInfo> {
+  return invoke<ExportInfo>("export_project_json", { projectId, includeImages });
 }
 
-export function exportProjectMarkdown(projectId: string): Promise<ExportInfo> {
-  return invoke<ExportInfo>("export_project_markdown", { projectId });
+export function exportProjectMarkdown(projectId: string, includeImages = false): Promise<ExportInfo> {
+  return invoke<ExportInfo>("export_project_markdown", { projectId, includeImages });
 }
