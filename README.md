@@ -1,45 +1,105 @@
 # LiteratureMind
 
-LiteratureMind 是面向 Windows 的本地优先科研文献知识工作区。它把 Zotero 中的书目信息与本地项目、模块、证据分栏、研究条目、独立笔记、关系图谱和空间研究板连接起来，让“收集文献”继续向“整理证据和形成研究判断”推进。
+> 把 Zotero 中的文献，继续整理成可以推理、引用和推进研究的本地工作区。
 
-> 当前版本：1.0.0 · schema v15 · Windows 10/11 x64
-> 当前状态：1.0 正式版；核心工作流、研究板内容投递和 Zotero 9 快速采集闭环可用。
+LiteratureMind 是一款面向 Windows 的本地优先科研文献知识工具。它不替代 Zotero，而是承接 Zotero 之后的工作：按项目组织材料、整理证据、提炼论文内容、记录跨文献思考，并在研究板和图谱中建立研究语境。
 
-## 设计原则
+**1.0.0 正式版 · Windows 10/11 x64 · Zotero 9 · schema v15**
 
-- 本地优先：科研数据库、笔记、关系、图谱位置和图片资产保存在用户指定目录。
-- Zotero 只读：只连接 Zotero Desktop 固定本机 API，不写回 Zotero，也不直接读取 `zotero.sqlite`。
-- 人工判断优先：关系、关键结论和研究组织由用户建立，不自动生成结论。
-- 工作区分工：结构、证据、图谱、论文阅读和空间排布使用不同视图，不把所有内容堆在一张图中。
-- 离线可用：Zotero 关闭后，已经导入的项目、笔记、关系、搜索和研究板仍可使用。
+[下载 1.0.0](https://github.com/Chengyue-Lu/literature-mind/releases/tag/v1.0.0) · [使用指南](docs/USAGE.md) · [安装与数据目录](docs/INSTALLATION.md) · [路线图](docs/ROADMAP.md)
 
-## 核心工作区
+## 从“收集文献”到“形成判断”
 
-| 工作区 | 主要用途 |
+```mermaid
+flowchart LR
+    Z["Zotero 文献与 PDF"] --> P["项目与模块"]
+    P --> E["证据分栏"]
+    E --> W["论文工作台"]
+    W --> N["独立笔记与本地引用"]
+    W --> B["空间研究板"]
+    N --> G["融合图谱与回溯"]
+    B --> G
+```
+
+Zotero 继续负责书目、附件和 PDF；LiteratureMind 保存你的项目结构、关键条目、笔记、关系、研究板排布和图片资产。科研判断始终由用户建立，软件不会自动生成结论或擅自修改 Zotero。
+
+## 核心能力
+
+### 项目化组织
+
+- 用项目和多级模块拆分研究方向、问题、实验或章节。
+- 文献可以保留在项目根，也可以加入多个模块和多个项目。
+- 每个模块拥有自定义证据分栏，并保留“未分类”内容。
+- 项目重要度、标签、模块和分栏归属互不干扰全局文献记录。
+
+### 论文工作台
+
+- 集中查看书目信息、摘要、附件、影响因子和 Zotero 只读笔记。
+- 记录核心结论、参考思想、方法、数据与证据、局限和研究问题。
+- 使用多级 Markdown 论文笔记，并在结构概览与研究内容模式间切换。
+- 从 Zotero PDF 划线条目返回原 PDF 页或批注位置。
+
+### 独立笔记与引用回溯
+
+- 创建全局、项目根或模块级独立笔记。
+- 在正文中通过稳定 ID 引用文献、模块、关键条目和其他笔记。
+- 自动显示“引用了什么”和“被谁引用”，改名不会破坏引用。
+- 手工语义关系与普通正文引用分开维护，避免关系图谱失控。
+
+### 空间研究板
+
+- 放入文献、独立笔记、关键条目、论文笔记、文字、图片、网页链接和本机文件引用。
+- 将论文内容挂载在文献下方，或拖出成为带结构连接的自由卡。
+- 调整卡片尺寸和位置，建立可选中、可删除的曲线语义连接。
+- 直接粘贴文字或图片；视野、缩放和布局自动保存。
+- JSON/Markdown 导出可选择一并复制当前项目实际引用的图片。
+
+### 图谱、搜索与继续工作
+
+- 融合图谱按当前项目呈现模块、文献、关键条目和独立笔记。
+- 本地搜索覆盖文献、关键条目、论文笔记、独立笔记和关系说明。
+- 首页保留最近项目、最近笔记和最近编辑文献入口。
+- 前进/后退恢复语义位置，左右侧栏支持折叠和宽度调整。
+
+## Zotero 9 快速采集
+
+仓库附带 LiteratureMind Bridge 插件：
+
+- 右键 Zotero 文献，发送到 LiteratureMind 项目根或模块。
+- 将 PDF 当前选区发送为原文、译文或双语关键条目。
+- 已导入文献直接写入对应论文工作台；未导入时才选择项目和模块。
+- 自动配对本机应用，失败时使用 Windows 系统通知。
+- 默认使用工具菜单或 `Ctrl+Shift+M`，避免干扰 Translate for Zotero 的选区界面。
+
+插件只连接 `127.0.0.1:23120`，不会直接访问 LiteratureMind SQLite，也不会写入 Zotero。详细安装和操作见[使用指南](docs/USAGE.md#23-安装-zotero-快速采集插件可选)。
+
+## 下载
+
+| 文件 | 用途 |
 | --- | --- |
-| 首页 | 查看资料规模，继续最近项目、独立笔记和最近编辑文献 |
-| 项目结构 | 浏览项目、模块、项目根文献及各模块下的文献和笔记 |
-| 模块证据板 | 自定义研究分栏，通过拖放或批量模式整理文献与独立笔记 |
-| 融合图谱 | 在当前项目中观察模块、文献、关键条目和独立笔记的联系 |
-| 论文工作台 | 阅读元数据和摘要，维护关键条目、论文笔记、关系及项目归属 |
-| 独立笔记 | 使用 Markdown 记录跨文献思考，并通过稳定 ID 引用和回溯连接本地内容 |
-| 空间研究板 | 自由排布文献、笔记、关键条目、论文笔记、文字和图片，构建研究方向或论证草图 |
+| [LiteratureMind_1.0.0_x64-setup.exe](https://github.com/Chengyue-Lu/literature-mind/releases/download/v1.0.0/LiteratureMind_1.0.0_x64-setup.exe) | 推荐的 Windows 当前用户安装包 |
+| [LiteratureMind_1.0.0_portable_x64.exe](https://github.com/Chengyue-Lu/literature-mind/releases/download/v1.0.0/LiteratureMind_1.0.0_portable_x64.exe) | 便携版主程序 |
+| [LiteratureMind-Zotero-0.2.3.xpi](https://github.com/Chengyue-Lu/literature-mind/releases/download/v1.0.0/LiteratureMind-Zotero-0.2.3.xpi) | Zotero 9 快速采集插件 |
+
+当前安装包没有代码签名，Windows SmartScreen 可能显示“未知发布者”。请按[安装文档](docs/INSTALLATION.md#发布文件校验)核对 SHA-256。
 
 ## 五分钟开始使用
 
-1. 安装或启动 LiteratureMind，选择一个本地父目录作为科研数据位置。
-2. 启动 Zotero，并在其高级设置中允许本机其他应用通信。
-3. 在 LiteratureMind 首页新建项目，再按研究问题建立模块。
-4. 点击“添加文献”，从总文献库复用已有条目，或从 Zotero 搜索并导入。
-5. 在证据板整理材料，在论文工作台记录结论和条目，再用独立笔记或研究板进行跨文献综合。
+1. 安装或启动 LiteratureMind，选择一个长期使用的本地父目录。
+2. 新建研究项目，并按问题、章节或实验建立模块。
+3. 从总文献库复用已有条目，或从 Zotero 搜索并导入。
+4. 在证据板整理材料，在论文工作台提炼结论和条目。
+5. 使用独立笔记进行跨文献写作，或在研究板中排布论证与研究方向。
 
-需要更短的采集路径时，可安装仓库随附的 Zotero 9 插件：右键文献直接发送到项目/模块，或把 PDF 选中文字发送为可回溯来源的关键条目。插件安装和配对见[使用指南](docs/USAGE.md#23-安装-zotero-快速采集插件可选)。
-
-完整操作见[使用指南](docs/USAGE.md)，首次安装和数据目录说明见[安装文档](docs/INSTALLATION.md)。
+完整流程见[使用指南](docs/USAGE.md)。
 
 ## 数据与隐私
 
-LiteratureMind 不包含账号、云同步、遥测、在线检索、远程 AI 或 Zotero 写操作。前端不把科研内容写入浏览器 Web Storage；SQLite、文件访问、备份、导出和 Zotero 请求均由 Rust 后端处理。
+- 科研数据库、笔记、关系、图谱位置和图片资产都保存在用户指定目录。
+- 不提供账号、云同步、遥测、远程 AI 或在线文献抓取。
+- Zotero Local API 只读；不读取或修改 `zotero.sqlite`。
+- Zotero 关闭后，已导入的项目、笔记、搜索、关系和研究板仍可离线使用。
+- 数据库备份不包含研究板图片原件；完整灾备和换机应复制整个 `LiteratureMind\` 数据目录。
 
 默认数据结构：
 
@@ -55,58 +115,28 @@ LiteratureMind 不包含账号、云同步、遥测、在线检索、远程 AI �
     └── cache\
 ```
 
-数据库备份不复制 `assets\original\` 中的研究板图片。换机、完整灾备或迁移数据时，应复制整个 `LiteratureMind\` 目录。
-
-## Windows 1.0.0
-
-- 便携 EXE：`src-tauri/target/release/literature-mind.exe`
-- 当前用户安装包：`src-tauri/target/release/bundle/nsis/LiteratureMind_1.0.0_x64-setup.exe`
-- Zotero 9 插件：`zotero-plugin/dist/LiteratureMind-Zotero-0.2.3.xpi`
-- 安装包未使用代码签名证书，可能触发 Windows SmartScreen；请按安装文档核对 SHA-256。
-
 ## 本地开发
 
 技术栈：Tauri 2、React 19、TypeScript、Vite、Rust、SQLite/rusqlite 和 Cytoscape.js。
-
-项目不要求安装全局 Tauri CLI。准备好 Node.js、pnpm、Rust/Cargo 和 WebView2 后，在仓库根目录执行：
 
 ```powershell
 pnpm install --frozen-lockfile
 pnpm lint
 pnpm test
-pnpm build
 cargo test --manifest-path src-tauri/Cargo.toml
 pnpm tauri dev
 ```
 
-完整检查和 Windows 发布流程见[测试文档](docs/TESTING.md)。
-
-## 项目结构
-
-```text
-literature-mind/
-├── src/                  # React 前端与工作区
-├── src-tauri/            # Rust 后端、数据库、迁移和 Windows 打包
-├── fixtures/             # 脱敏测试数据
-├── prototypes/           # 早期界面原型
-├── zotero-plugin/        # Zotero 9 快速采集插件源码、测试与 XPI 构建
-└── docs/                 # 当前文档、路线图、历史和参考资料
-```
-
-## 当前边界与后续方向
-
-当前研究板尚不支持多选、框选、分组、复制和图片缩略图；论文工作台中的关键条目和论文笔记会作为独立内容卡投递到研究板，默认挂载在论文下方，也可拖出为带结构连接的自由卡。项目 JSON/Markdown 导出可选复制当前项目实际引用的研究板图片。Zotero 9 插件只覆盖单篇文献和当前 PDF 划线发送；划线可选择发送原文、Translate for Zotero 当前译文或双语内容，并记录附件、页码和可用的批注 Key 供论文工作台反向定位。文献已在 LiteratureMind 时会直接写入其论文工作台，尚未导入时才要求选择项目或模块。当前不提供双向同步、批量发送或 Zotero 写操作。
-
-后续优先级和明确边界见[路线图](docs/ROADMAP.md)。
+项目不要求安装全局 Tauri CLI。完整测试和 Windows 发布流程见[测试文档](docs/TESTING.md)。
 
 ## 文档
 
 - [使用指南](docs/USAGE.md)：从首次启动到日常研究工作流
-- [安装与数据目录](docs/INSTALLATION.md)：安装、升级、迁移和文件校验
-- [产品定义](docs/PRODUCT.md)：产品定位、不可变约束和当前范围
-- [架构](docs/ARCHITECTURE.md)：前后端职责、运行时数据流和安全边界
-- [数据库](docs/DATABASE.md)：schema、备份、迁移和数据目录
-- [测试与发布](docs/TESTING.md)：当前验证命令和发布检查
-- [路线图](docs/ROADMAP.md)：尚未完成的方向
-- [版本变更记录](docs/history/CHANGELOG.md)：历史版本与数据兼容性
-- [完整文档导航](docs/README.md)：文档分类和维护规则
+- [安装与数据目录](docs/INSTALLATION.md)：安装、升级、迁移与文件校验
+- [产品定义](docs/PRODUCT.md)：产品定位、约束与 1.0 范围
+- [架构](docs/ARCHITECTURE.md)：前后端职责和本地数据流
+- [数据库](docs/DATABASE.md)：schema、备份和迁移
+- [路线图](docs/ROADMAP.md)：1.0 之后的增强方向
+- [版本变更记录](docs/history/CHANGELOG.md)：历史版本和兼容性
+
+当前明确不包含云同步、远程 AI、自建 PDF 阅读器、Zotero 写操作或自动生成研究关系。研究板多选/框选、图片缩略图和更完整的资产管理列入后续路线图。
